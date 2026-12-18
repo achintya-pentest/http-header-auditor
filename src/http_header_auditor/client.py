@@ -33,6 +33,7 @@ class FetchResult:
     is_https: bool = False
     tls_error: str | None = None
     tls_details: dict[str, Any] = field(default_factory=dict)
+    body_bytes: bytes = b""
     error: str | None = None
 
 
@@ -280,7 +281,7 @@ def fetch_target(
             )
             resp = conn.getresponse()
             tls_details = _extract_tls_details(conn) if is_https else {}
-            _read_bounded(resp, MAX_BODY_BYTES)
+            body_bytes, _ = _read_bounded(resp, MAX_BODY_BYTES)
             headers_lower = {k.lower(): v for k, v in resp.getheaders()}
             set_cookies = resp.headers.get_all("Set-Cookie") or []
             status_code = resp.status
@@ -376,6 +377,7 @@ def fetch_target(
             http_to_https_redirect=http_to_https,
             is_https=is_https,
             tls_details=tls_details,
+            body_bytes=body_bytes,
         )
 
     return FetchResult(

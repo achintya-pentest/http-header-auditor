@@ -20,6 +20,7 @@ from http_header_auditor.analyzers import (
     analyze_http_options,
     analyze_info_disclosure,
     analyze_passive_paths,
+    analyze_sri,
     analyze_tls_and_redirects,
 )
 from http_header_auditor.client import (
@@ -193,6 +194,7 @@ def audit_single_target(
     findings.extend(analyze_headers(fetch.headers, is_https=fetch.is_https))
     findings.extend(analyze_info_disclosure(fetch.headers))
     findings.extend(analyze_cookies(fetch.set_cookies, is_https=fetch.is_https))
+    findings.extend(analyze_sri(fetch.headers, fetch.body_bytes, fetch.final_url))
 
     passive_raw = [
         fetch_passive_path(

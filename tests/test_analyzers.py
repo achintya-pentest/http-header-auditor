@@ -25,10 +25,13 @@ class AnalyzerTests(unittest.TestCase):
             "x-frame-options": "DENY",
             "referrer-policy": "strict-origin-when-cross-origin",
             "permissions-policy": "geolocation=()",
+            "cross-origin-opener-policy": "same-origin",
+            "cross-origin-embedder-policy": "require-corp",
+            "cross-origin-resource-policy": "same-origin",
             "access-control-allow-origin": "https://app.example.local",
         }
         findings = analyze_headers(headers, is_https=True)
-        self.assertEqual(len(findings), 7)
+        self.assertEqual(len(findings), 11)
         self.assertTrue(all(f.severity == "Info" for f in findings))
 
     def test_missing_headers_and_wildcard_cors_flagged(self) -> None:

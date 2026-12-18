@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
+from html.parser import HTMLParser
 
 from http_header_auditor.client import FetchResult, OptionsFetchResult, PassiveFetchResult
 from http_header_auditor.models import Finding, PassivePathResult
@@ -361,6 +363,138 @@ def analyze_headers(headers: dict[str, str], is_https: bool) -> list[Finding]:
                 severity="Info",
                 evidence="Access-Control-Allow-Origin header not present (default same-origin policy applies).",
                 remediation="No action needed unless cross-origin access is required.",
+            )
+        )
+
+    # Permissions-Policy
+    perm_policy = headers.get("permissions-policy")
+    if not perm_policy:
+        findings.append(
+            Finding(
+                check_id="HDR-PP",
+                title="Missing Permissions-Policy header",
+                severity="Low",
+                evidence="Permissions-Policy header not present.",
+                remediation="Set a restrictive Permissions-Policy header to disable unused browser features (e.g., camera=(), microphone=(), geolocation=()).",
+            )
+        )
+    elif "=*" in perm_policy.replace(" ", "") or "(*)" in perm_policy.replace(" ", ""):
+        findings.append(
+            Finding(
+                check_id="HDR-PP",
+                title="Permissive wildcard in Permissions-Policy",
+                severity="Low",
+                evidence=f"Permissions-Policy: {_truncate_value(perm_policy)}",
+                remediation="Avoid wildcard '*' allowances in Permissions-Policy; restrict features to 'self' or explicit origins.",
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                check_id="HDR-PP",
+                title="Permissions-Policy header present",
+                severity="Info",
+                evidence=f"Permissions-Policy: {_truncate_value(perm_policy)}",
+                remediation="Review feature directives periodically to keep them minimal.",
+            )
+        )
+
+    # Cross-Origin-Opener-Policy (COOP)
+    coop = headers.get("cross-origin-opener-policy")
+    if not coop:
+        findings.append(
+            Finding(
+                check_id="HDR-COOP",
+                title="Missing Cross-Origin-Opener-Policy (COOP) header",
+                severity="Low",
+                evidence="Cross-Origin-Opener-Policy header not present.",
+                remediation="Set Cross-Origin-Opener-Policy: same-origin (or same-origin-allow-popups) to isolate browsing contexts.",
+            )
+        )
+    elif coop.strip().lower() in {"same-origin", "same-origin-allow-popups"}:
+        findings.append(
+            Finding(
+                check_id="HDR-COOP",
+                title="Cross-Origin-Opener-Policy configured",
+                severity="Info",
+                evidence=f"Cross-Origin-Opener-Policy: {_truncate_value(coop)}",
+                remediation="No action needed unless stricter same-origin isolation is required.",
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                check_id="HDR-COOP",
+                title="Weak Cross-Origin-Opener-Policy value",
+                severity="Low",
+                evidence=f"Cross-Origin-Opener-Policy: {_truncate_value(coop)}",
+                remediation="Use 'same-origin' or 'same-origin-allow-popups' for effective window isolation.",
+            )
+        )
+
+    # Cross-Origin-Embedder-Policy (COEP)
+    coep = headers.get("cross-origin-embedder-policy")
+    if not coep:
+        findings.append(
+            Finding(
+                check_id="HDR-COEP",
+                title="Missing Cross-Origin-Embedder-Policy (COEP) header",
+                severity="Low",
+                evidence="Cross-Origin-Embedder-Policy header not present.",
+                remediation="Consider setting Cross-Origin-Embedder-Policy: require-corp or credentialless for cross-origin isolation.",
+            )
+        )
+    elif coep.strip().lower() in {"require-corp", "credentialless"}:
+        findings.append(
+            Finding(
+                check_id="HDR-COEP",
+                title="Cross-Origin-Embedder-Policy configured",
+                severity="Info",
+                evidence=f"Cross-Origin-Embedder-Policy: {_truncate_value(coep)}",
+                remediation="No action needed.",
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                check_id="HDR-COEP",
+                title="Weak Cross-Origin-Embedder-Policy value",
+                severity="Low",
+                evidence=f"Cross-Origin-Embedder-Policy: {_truncate_value(coep)}",
+                remediation="Use 'require-corp' or 'credentialless' when enabling cross-origin isolation.",
+            )
+        )
+
+    # Cross-Origin-Resource-Policy (CORP)
+    corp = headers.get("cross-origin-resource-policy")
+    if not corp:
+        findings.append(
+            Finding(
+                check_id="HDR-CORP",
+                title="Missing Cross-Origin-Resource-Policy (CORP) header",
+                severity="Low",
+                evidence="Cross-Origin-Resource-Policy header not present.",
+                remediation="Set Cross-Origin-Resource-Policy: same-origin or same-site to protect resources from unintended cross-origin reads.",
+            )
+        )
+    elif corp.strip().lower() in {"same-origin", "same-site", "cross-origin"}:
+        findings.append(
+            Finding(
+                check_id="HDR-CORP",
+                title="Cross-Origin-Resource-Policy configured",
+                severity="Info",
+                evidence=f"Cross-Origin-Resource-Policy: {_truncate_value(corp)}",
+                remediation="Confirm the selected CORP policy matches intended resource sharing.",
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                check_id="HDR-CORP",
+                title="Unrecognized Cross-Origin-Resource-Policy value",
+                severity="Low",
+                evidence=f"Cross-Origin-Resource-Policy: {_truncate_value(corp)}",
+                remediation="Use one of: same-origin, same-site, or cross-origin.",
             )
         )
 
@@ -737,6 +871,88 @@ def analyze_http_options(opt: OptionsFetchResult) -> list[Finding]:
                 severity="Info",
                 evidence=f"Allow: {_truncate_value(opt.allow_header)}",
                 remediation="No action needed.",
+            )
+        )
+    return findings
+
+
+class _SRIHTMLParser(HTMLParser):
+    """Collect external script and stylesheet tags missing SRI attributes."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.resources: list[tuple[str, str, bool]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_lower = tag.lower()
+        attr_map = {k.lower(): (v or "").strip() for k, v in attrs}
+        has_integrity = bool(attr_map.get("integrity"))
+        if tag_lower == "script":
+            src = attr_map.get("src", "")
+            if src:
+                self.resources.append(("script", src, has_integrity))
+        elif tag_lower == "link":
+            rel_tokens = {tok.lower() for tok in attr_map.get("rel", "").split()}
+            href = attr_map.get("href", "")
+            if "stylesheet" in rel_tokens and href:
+                self.resources.append(("stylesheet", href, has_integrity))
+
+
+def analyze_sri(headers: dict[str, str], body_bytes: bytes, final_url: str) -> list[Finding]:
+    """Check cross-origin script and stylesheet tags for Subresource Integrity (SRI)."""
+    if not body_bytes or not final_url:
+        return []
+    content_type = headers.get("content-type", "").lower()
+    if "text/html" not in content_type:
+        return []
+
+    base_parsed = urllib.parse.urlsplit(final_url)
+    base_origin = (base_parsed.scheme.lower(), base_parsed.netloc.lower())
+
+    parser = _SRIHTMLParser()
+    try:
+        parser.feed(body_bytes.decode("utf-8", errors="replace"))
+        parser.close()
+    except Exception:
+        return []
+
+    missing_scripts: list[str] = []
+    missing_styles: list[str] = []
+
+    for kind, ref, has_integrity in parser.resources:
+        resolved = urllib.parse.urljoin(final_url, ref)
+        parsed = urllib.parse.urlsplit(resolved)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            continue
+        if (parsed.scheme.lower(), parsed.netloc.lower()) == base_origin:
+            continue
+        if not has_integrity:
+            if kind == "script":
+                missing_scripts.append(resolved)
+            else:
+                missing_styles.append(resolved)
+
+    findings: list[Finding] = []
+    if missing_scripts:
+        sample = ", ".join(_truncate_value(u, 80) for u in missing_scripts[:3])
+        findings.append(
+            Finding(
+                check_id="SRI-SCRIPT",
+                title="External script(s) missing Subresource Integrity (SRI)",
+                severity="Medium",
+                evidence=f"{len(missing_scripts)} cross-origin <script> tag(s) without integrity attribute (e.g., {sample}).",
+                remediation='Add an integrity="sha384-..." hash and crossorigin="anonymous" attribute to external scripts.',
+            )
+        )
+    if missing_styles:
+        sample = ", ".join(_truncate_value(u, 80) for u in missing_styles[:3])
+        findings.append(
+            Finding(
+                check_id="SRI-STYLE",
+                title="External stylesheet(s) missing Subresource Integrity (SRI)",
+                severity="Low",
+                evidence=f"{len(missing_styles)} cross-origin stylesheet(s) without integrity attribute (e.g., {sample}).",
+                remediation='Add an integrity="sha384-..." hash and crossorigin="anonymous" attribute to external stylesheets.',
             )
         )
     return findings
