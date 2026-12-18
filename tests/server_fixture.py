@@ -70,6 +70,19 @@ class MockAuditHandler(BaseHTTPRequestHandler):
                     "prefs=dark; SameSite=None",
                 ],
             )
+        elif path == "/leaky":
+            self._send(
+                200,
+                b"leaky",
+                headers={
+                    "Server": "nginx/1.25.3",
+                    "X-Powered-By": "PHP/8.2.1",
+                    "X-AspNet-Version": "4.0.30319",
+                    "Via": "1.1 edge-proxy.local",
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Allow-Credentials": "true",
+                },
+            )
         elif path == "/redirect-ok":
             self._send(302, b"", headers={"Location": "/secure"})
         elif path == "/redirect-file":

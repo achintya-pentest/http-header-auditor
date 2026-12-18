@@ -52,3 +52,44 @@ No `High` or `Medium` vulnerabilities were identified in the auditor itself. Two
 - **Scope boundary:** This review covers `http-header-auditor` v1.0.0 as a local-first CLI tool; if repurposed as a web service or multi-tenant runner, additional controls (SSRF IP-range blocking, output HTML escaping, file-size limits on `--file`) would be required.
 
 This report is not a guarantee that the application is vulnerability-free.
+
+---
+
+## v1.1.0 Security Review
+
+- Project/build version: `http-header-auditor` v1.1.0
+- Date: 2026-12-18
+- Review scope: Independent security review of v1.1.0 additions across `src/http_header_auditor/` (`__init__.py`, `__main__.py`, `models.py`, `client.py`, `analyzers.py`, `reporter.py`, `cli.py`) and `pyproject.toml`, cross-checked against `docs/adf/REQUIREMENTS.md` (Section 6) and `docs/adf/ARCHITECTURE.md` (Section 7).
+- Reviewer/pass: Independent Security Auditor (`adf-security-review`)
+- Execution mode: `execution_mode: subagent (bd33d7b3-a075-40cb-801d-cc732e544bdf)`
+
+### Summary
+
+The v1.1.0 additions preserve the project's stdlib-only supply chain (`pyproject.toml` `dependencies = []`), bounded response reads (`MAX_BODY_BYTES = 65536`), strict `http`/`https` scheme allowlist, and `.env`/`.git/HEAD` body redaction:
+- **`--no-private-ips` SSRF guard (`client.py`):** `_is_disallowed_ip()` covers loopback, private, link-local, multicast, reserved, unspecified, and IPv4-mapped IPv6 (`ip_obj.ipv4_mapped`) addresses, and `_ensure_public_host()` is invoked on initial targets, redirect hops, and passive path probes. However, a DNS rebinding / TOCTOU gap exists because `_open_connection()` re-resolves the hostname (`SEC-05`, Medium).
+- **Deeper CSP / HSTS / CORS parsing (`analyzers.py`):** Regexes (`_SERVER_VERSION_RE`, `_HSTS_MAX_AGE_RE`) are linear-time with no nested quantifiers (no ReDoS risk). CORS `ACAO: *` + `ACAC: true` is case-insensitive and flagged as `High`. CSP parsing overwrites duplicate directives rather than keeping the first-seen directive per W3C CSP rules (`SEC-06`, Low).
+- **Rich TLS metadata (`client.py`, `analyzers.py`, `reporter.py`):** `_extract_tls_details()` safely parses `notAfter` via `ssl.cert_time_to_seconds()` with accurate floor-division `days_remaining` boundary handling. In `format_markdown()`, `sans_preview` uses `_escape_md_code()` without backtick wrapping or `<`/`>` escaping (`SEC-07`, Low).
+- **`--fail-on` & supply chain (`cli.py`, `pyproject.toml`):** `--fail-on {high,medium,low}` maps cleanly to exit code `1` vs `0` (and `2` on invalid CLI input); target connection errors with zero findings exit `0` (`SEC-08`, Info). All imports remain 100% Python standard library.
+
+### v1.1.0 Findings
+
+| ID | Severity | Component | Evidence | Impact | Recommended remediation | Verification status |
+|---|---|---|---|---|---|---|
+| `SEC-05` | Medium | `src/http_header_auditor/client.py` (`_ensure_public_host`, `_PinnedHTTPSConnection`, `_open_connection`, `fetch_target`, `fetch_passive_path`) | `_ensure_public_host()` previously checked IPs and `_open_connection()` re-resolved `hostname`. | DNS rebinding / TOCTOU bypass of `--no-private-ips`. | Connect directly to the validated IP returned by `_ensure_public_host()` while preserving `Host` header and TLS `server_hostname` (SNI). | Verified / Mitigated (`execution_mode: sequential`, `test_no_private_ips_pins_validated_ip_and_preserves_host_header`) |
+| `SEC-06` | Low | `src/http_header_auditor/analyzers.py` (`_parse_csp`) | `_parse_csp()` previously overwrote duplicate directives. | Duplicate CSP directives could mask earlier permissive directives. | Keep the first occurrence only (`if name not in directives:`) per W3C CSP Level 3. | Verified / Mitigated (`execution_mode: sequential`, `test_duplicate_csp_directives_use_first_directive_wins`) |
+| `SEC-07` | Low | `src/http_header_auditor/reporter.py` (`format_markdown`, line 70) | `sans_preview` previously rendered unquoted without backticks. | Untrusted SANs containing `<`/`>` or Markdown syntax could affect rendering. | Wrap each SAN in backticks with `_escape_md_code()` (`` `{_escape_md_code(str(s))}` ``). | Verified / Mitigated (`execution_mode: sequential`, `test_markdown_escapes_backticks_and_angle_brackets`) |
+| `SEC-08` | Info | `src/http_header_auditor/cli.py` (`_exceeds_fail_threshold`, `main`) | `_exceeds_fail_threshold()` only inspects `target.findings`; targets with `status="error"` from non-TLS network/timeout errors have no findings and exit `0` even with `--fail-on`. | CI pipelines relying solely on `--fail-on` exit codes should also check `summary.targets_error` if unreachable targets should fail builds. | Document this behavior for CI usage (`SECURITY-REPORT.md`, `README.md`). | Accepted / Documented for v1.1.0 |
+
+### v1.1.0 Checks Performed
+
+- **Static code inspection:** Reviewed all files in `src/http_header_auditor/` (`__init__.py`, `__main__.py`, `models.py`, `client.py`, `analyzers.py`, `reporter.py`, `cli.py`) and `pyproject.toml`. Verified zero third-party runtime dependencies (`dependencies = []`) and stdlib-only imports.
+- **Regex & parser review:** Verified `_SERVER_VERSION_RE` and `_HSTS_MAX_AGE_RE` have no nested quantifiers or ReDoS exposure; reviewed `_parse_csp`, HSTS token parsing, CORS `ACAO`/`ACAC` case-insensitivity, and `_extract_tls_details` expiry math.
+- **Offline test suite execution (read-only):** Ran `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -v` with `PYTHONPATH=src`: **25 tests ran in 5.341s, all 25 passed (`OK`)**.
+
+### Limitations
+
+- No live external network targets or real DNS rebinding servers were tested (offline local-only scope).
+- No third-party static analysis or dependency scanners (e.g., `bandit`, `pip-audit`) were installed or executed.
+- Dynamic fuzzing of CSP/HSTS/certificate/Markdown inputs was not performed beyond the 25 `unittest` cases.
+
+This report is not a guarantee that the application is vulnerability-free.

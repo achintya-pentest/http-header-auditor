@@ -1,6 +1,8 @@
-"""Security header, Set-Cookie, TLS/redirect, and passive path analyzers."""
+"""Security header, Set-Cookie, TLS/redirect, info-disclosure, and passive path analyzers."""
 
 from __future__ import annotations
+
+import re
 
 from http_header_auditor.client import FetchResult, PassiveFetchResult
 from http_header_auditor.models import Finding, PassivePathResult
@@ -12,6 +14,11 @@ PASSIVE_ALLOWLIST: tuple[tuple[str, str], ...] = (
     (".git/HEAD", "GET"),
 )
 
+_SERVER_VERSION_RE = re.compile(r"(?:/|\s)v?\d+(?:\.\d+)*", re.IGNORECASE)
+_HSTS_MAX_AGE_RE = re.compile(r"max-age\s*=\s*(\d+)", re.IGNORECASE)
+_MIN_HSTS_MAX_AGE = 31536000
+_CERT_EXPIRY_WARN_DAYS = 30
+
 
 def _truncate_value(value: str, limit: int = 160) -> str:
     cleaned = " ".join(value.split())
@@ -20,8 +27,20 @@ def _truncate_value(value: str, limit: int = 160) -> str:
     return f"{cleaned[: limit - 3]}..."
 
 
+def _parse_csp(csp: str) -> dict[str, list[str]]:
+    directives: dict[str, list[str]] = {}
+    for raw_part in csp.split(";"):
+        tokens = raw_part.strip().split()
+        if not tokens:
+            continue
+        name = tokens[0].lower()
+        if name not in directives:
+            directives[name] = [t.lower() for t in tokens[1:]]
+    return directives
+
+
 def analyze_headers(headers: dict[str, str], is_https: bool) -> list[Finding]:
-    """Inspect the 7 required HTTP security headers."""
+    """Inspect the 7 required HTTP security headers with deeper v1.1.0 directive checks."""
     findings: list[Finding] = []
     lower_headers = {k.lower(): v for k, v in headers.items()}
 
@@ -34,29 +53,64 @@ def analyze_headers(headers: dict[str, str], is_https: bool) -> list[Finding]:
                 title="Missing Content-Security-Policy header",
                 severity="Medium",
                 evidence="Content-Security-Policy header not present.",
-                remediation="Define a restrictive Content-Security-Policy (e.g., default-src 'self').",
-            )
-        )
-    elif "'unsafe-inline'" in csp or "'unsafe-eval'" in csp:
-        findings.append(
-            Finding(
-                check_id="HDR-CSP",
-                title="Permissive Content-Security-Policy directives",
-                severity="Low",
-                evidence=f"CSP contains unsafe directive: {_truncate_value(csp)}",
-                remediation="Remove 'unsafe-inline' and 'unsafe-eval'; use nonces or hashes.",
+                remediation="Define a restrictive Content-Security-Policy (e.g., default-src 'self'; object-src 'none').",
             )
         )
     else:
-        findings.append(
-            Finding(
-                check_id="HDR-CSP",
-                title="Content-Security-Policy header present",
-                severity="Info",
-                evidence=f"Content-Security-Policy: {_truncate_value(csp)}",
-                remediation="Review directives periodically to keep policy least-privilege.",
-            )
+        directives = _parse_csp(csp)
+        high_risk_wildcards = [
+            d
+            for d in ("default-src", "script-src", "object-src")
+            if "*" in directives.get(d, ())
+        ]
+        any_wildcards = [d for d, vals in directives.items() if "*" in vals]
+        has_unsafe = any(
+            "'unsafe-inline'" in vals or "'unsafe-eval'" in vals
+            for vals in directives.values()
         )
+        missing_default = "default-src" not in directives
+        missing_object = "object-src" not in directives
+
+        if high_risk_wildcards:
+            findings.append(
+                Finding(
+                    check_id="HDR-CSP",
+                    title="Wildcard '*' in critical Content-Security-Policy directive",
+                    severity="Medium",
+                    evidence=f"Wildcard '*' in {', '.join(high_risk_wildcards)}: {_truncate_value(csp)}",
+                    remediation="Replace '*' with explicit trusted origins or 'self'.",
+                )
+            )
+        elif has_unsafe or missing_default or any_wildcards or (missing_object and missing_default):
+            issues: list[str] = []
+            if has_unsafe:
+                issues.append("unsafe-inline/unsafe-eval")
+            if missing_default:
+                issues.append("missing default-src")
+            if missing_object:
+                issues.append("missing object-src")
+            if any_wildcards:
+                issues.append(f"wildcard '*' in {', '.join(any_wildcards)}")
+            findings.append(
+                Finding(
+                    check_id="HDR-CSP",
+                    title="Weak Content-Security-Policy configuration",
+                    severity="Low",
+                    evidence=f"CSP issues ({', '.join(issues)}): {_truncate_value(csp)}",
+                    remediation="Avoid 'unsafe-inline'/'unsafe-eval' and '*', and define default-src 'self' and object-src 'none'.",
+                )
+            )
+        else:
+            note = " (consider adding object-src 'none')" if missing_object else ""
+            findings.append(
+                Finding(
+                    check_id="HDR-CSP",
+                    title="Content-Security-Policy header present",
+                    severity="Info",
+                    evidence=f"Content-Security-Policy: {_truncate_value(csp)}{note}",
+                    remediation="Review directives periodically to keep policy least-privilege.",
+                )
+            )
 
     # 2. Strict-Transport-Security
     hsts = lower_headers.get("strict-transport-security")
@@ -71,26 +125,54 @@ def analyze_headers(headers: dict[str, str], is_https: bool) -> list[Finding]:
                     remediation="Add Strict-Transport-Security: max-age=31536000; includeSubDomains.",
                 )
             )
-        elif "max-age=0" in hsts.lower().replace(" ", ""):
-            findings.append(
-                Finding(
-                    check_id="HDR-HSTS",
-                    title="Strict-Transport-Security disabled (max-age=0)",
-                    severity="Medium",
-                    evidence=f"Strict-Transport-Security: {_truncate_value(hsts)}",
-                    remediation="Set max-age to at least 31536000 seconds.",
-                )
-            )
         else:
-            findings.append(
-                Finding(
-                    check_id="HDR-HSTS",
-                    title="Strict-Transport-Security header present",
-                    severity="Info",
-                    evidence=f"Strict-Transport-Security: {_truncate_value(hsts)}",
-                    remediation="Ensure includeSubDomains is set if all subdomains support HTTPS.",
+            match = _HSTS_MAX_AGE_RE.search(hsts)
+            max_age = int(match.group(1)) if match else None
+            tokens = {t.strip().lower() for t in hsts.split(";") if t.strip()}
+            has_subdomains = "includesubdomains" in tokens
+            has_preload = "preload" in tokens
+
+            if max_age is None or max_age == 0:
+                findings.append(
+                    Finding(
+                        check_id="HDR-HSTS",
+                        title="Strict-Transport-Security disabled or missing max-age",
+                        severity="Medium",
+                        evidence=f"Strict-Transport-Security: {_truncate_value(hsts)}",
+                        remediation="Set max-age to at least 31536000 seconds.",
+                    )
                 )
-            )
+            elif max_age < _MIN_HSTS_MAX_AGE:
+                findings.append(
+                    Finding(
+                        check_id="HDR-HSTS",
+                        title="Short Strict-Transport-Security max-age",
+                        severity="Low",
+                        evidence=f"HSTS max-age={max_age} (< {_MIN_HSTS_MAX_AGE}): {_truncate_value(hsts)}",
+                        remediation="Increase max-age to at least 31536000 (1 year) and include includeSubDomains.",
+                    )
+                )
+            elif not has_subdomains:
+                findings.append(
+                    Finding(
+                        check_id="HDR-HSTS",
+                        title="Strict-Transport-Security missing includeSubDomains",
+                        severity="Low",
+                        evidence=f"Strict-Transport-Security: {_truncate_value(hsts)}",
+                        remediation="Add includeSubDomains (and optionally preload) if all subdomains support HTTPS.",
+                    )
+                )
+            else:
+                preload_note = "" if has_preload else " (preload not set)"
+                findings.append(
+                    Finding(
+                        check_id="HDR-HSTS",
+                        title="Strict-Transport-Security header present",
+                        severity="Info",
+                        evidence=f"Strict-Transport-Security: {_truncate_value(hsts)}{preload_note}",
+                        remediation="Consider adding preload if eligible for browser HSTS preload lists.",
+                    )
+                )
     else:
         findings.append(
             Finding(
@@ -237,10 +319,21 @@ def analyze_headers(headers: dict[str, str], is_https: bool) -> list[Finding]:
             )
         )
 
-    # 7. Access-Control-Allow-Origin
+    # 7. Access-Control-Allow-Origin (+ Access-Control-Allow-Credentials)
     acao = lower_headers.get("access-control-allow-origin")
+    acac = lower_headers.get("access-control-allow-credentials", "").strip().lower()
     if acao is not None:
-        if acao.strip() == "*":
+        if acao.strip() == "*" and acac == "true":
+            findings.append(
+                Finding(
+                    check_id="HDR-CORS",
+                    title="Wildcard Access-Control-Allow-Origin paired with Access-Control-Allow-Credentials",
+                    severity="High",
+                    evidence="Access-Control-Allow-Origin: * with Access-Control-Allow-Credentials: true.",
+                    remediation="Never combine wildcard ACAO with Allow-Credentials; reflect only explicitly allowlisted origins.",
+                )
+            )
+        elif acao.strip() == "*":
             findings.append(
                 Finding(
                     check_id="HDR-CORS",
@@ -268,6 +361,62 @@ def analyze_headers(headers: dict[str, str], is_https: bool) -> list[Finding]:
                 severity="Info",
                 evidence="Access-Control-Allow-Origin header not present (default same-origin policy applies).",
                 remediation="No action needed unless cross-origin access is required.",
+            )
+        )
+
+    return findings
+
+
+def analyze_info_disclosure(headers: dict[str, str]) -> list[Finding]:
+    """Flag leaky server/framework/proxy version headers."""
+    findings: list[Finding] = []
+    lower_headers = {k.lower(): v for k, v in headers.items()}
+
+    server = lower_headers.get("server")
+    if server and _SERVER_VERSION_RE.search(server):
+        findings.append(
+            Finding(
+                check_id="HDR-INFO-SERVER",
+                title="Server header discloses version details",
+                severity="Low",
+                evidence=f"Server: {_truncate_value(server)}",
+                remediation="Suppress or minimize version numbers in the Server response header.",
+            )
+        )
+
+    powered_by = lower_headers.get("x-powered-by")
+    if powered_by:
+        findings.append(
+            Finding(
+                check_id="HDR-INFO-POWERED-BY",
+                title="X-Powered-By header discloses technology stack",
+                severity="Low",
+                evidence=f"X-Powered-By: {_truncate_value(powered_by)}",
+                remediation="Remove the X-Powered-By header in web server or framework configuration.",
+            )
+        )
+
+    aspnet = lower_headers.get("x-aspnet-version")
+    if aspnet:
+        findings.append(
+            Finding(
+                check_id="HDR-INFO-ASPNET",
+                title="X-AspNet-Version header discloses framework version",
+                severity="Low",
+                evidence=f"X-AspNet-Version: {_truncate_value(aspnet)}",
+                remediation="Disable X-AspNet-Version header emission in application configuration.",
+            )
+        )
+
+    via = lower_headers.get("via")
+    if via:
+        findings.append(
+            Finding(
+                check_id="HDR-INFO-VIA",
+                title="Via header discloses upstream proxy details",
+                severity="Info",
+                evidence=f"Via: {_truncate_value(via)}",
+                remediation="Consider stripping internal proxy hostnames/versions from Via headers.",
             )
         )
 
@@ -340,7 +489,7 @@ def analyze_cookies(set_cookies: list[str], is_https: bool) -> list[Finding]:
 
 
 def analyze_tls_and_redirects(fetch: FetchResult) -> list[Finding]:
-    """Produce findings for TLS errors, HTTP->HTTPS redirects, and plain HTTP usage."""
+    """Produce findings for TLS errors, rich TLS metadata, HTTP->HTTPS redirects, and plain HTTP."""
     findings: list[Finding] = []
     if fetch.tls_error:
         findings.append(
@@ -374,6 +523,47 @@ def analyze_tls_and_redirects(fetch: FetchResult) -> list[Finding]:
                 remediation="Serve traffic over HTTPS and redirect HTTP requests to HTTPS.",
             )
         )
+
+    if fetch.is_https and fetch.tls_details:
+        proto = fetch.tls_details.get("protocol") or "unknown"
+        cipher = fetch.tls_details.get("cipher") or "unknown"
+        not_after = fetch.tls_details.get("not_after") or "unknown"
+        issuer = fetch.tls_details.get("issuer") or "unknown"
+        sans = fetch.tls_details.get("sans") or []
+        findings.append(
+            Finding(
+                check_id="TLS-INFO",
+                title="TLS connection metadata observed",
+                severity="Info",
+                evidence=(
+                    f"Protocol={proto}, Cipher={cipher}, Issuer={_truncate_value(str(issuer))}, "
+                    f"Expires={not_after}, SANs={len(sans)}"
+                ),
+                remediation="Ensure modern TLS (1.2/1.3) and automated certificate renewal.",
+            )
+        )
+        days_remaining = fetch.tls_details.get("days_remaining")
+        if isinstance(days_remaining, int):
+            if days_remaining < 0:
+                findings.append(
+                    Finding(
+                        check_id="TLS-CERT-EXPIRY",
+                        title="TLS certificate has expired",
+                        severity="High",
+                        evidence=f"Certificate expired ({days_remaining} days remaining; notAfter={not_after}).",
+                        remediation="Renew and deploy a valid TLS certificate immediately.",
+                    )
+                )
+            elif days_remaining <= _CERT_EXPIRY_WARN_DAYS:
+                findings.append(
+                    Finding(
+                        check_id="TLS-CERT-EXPIRY",
+                        title="TLS certificate expiring soon",
+                        severity="Medium",
+                        evidence=f"Certificate expires in {days_remaining} days (notAfter={not_after}).",
+                        remediation="Renew the TLS certificate before expiration.",
+                    )
+                )
 
     return findings
 

@@ -109,6 +109,14 @@ class CliTests(unittest.TestCase):
                     final_url="http://127.0.0.1/?q=`bad`",
                     status="ok",
                     http_status=200,
+                    tls_info={
+                        "is_https": True,
+                        "http_to_https_redirect": False,
+                        "tls_error": None,
+                        "protocol": "TLSv1.3",
+                        "cipher": "TLS_AES_256_GCM_SHA384",
+                        "sans": ["<img src=x>", "a`b.example.local"],
+                    },
                     findings=[
                         Finding(
                             check_id="HDR-CSP",
@@ -126,6 +134,38 @@ class CliTests(unittest.TestCase):
         self.assertIn("\\`tick\\`", md)
         self.assertIn("\\|", md)
         self.assertNotIn("`http://127.0.0.1/?q=`bad``", md)
+        self.assertIn("`<img src=x>`", md)
+        self.assertIn("`a'b.example.local`", md)
+
+    def test_fail_on_threshold_exit_codes(self) -> None:
+        with LocalTestServer() as srv:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code_high = main(["--url", f"{srv.base_url}/leaky", "--fail-on", "high", "--format", "json"])
+            self.assertEqual(code_high, 1)
+
+            out2 = io.StringIO()
+            with redirect_stdout(out2):
+                code_default = main(["--url", f"{srv.base_url}/leaky", "--format", "json"])
+            self.assertEqual(code_default, 0)
+
+    def test_no_private_ips_cli_blocks_local_server(self) -> None:
+        with LocalTestServer() as srv:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main(
+                    [
+                        "--url",
+                        f"{srv.base_url}/secure",
+                        "--no-private-ips",
+                        "--format",
+                        "json",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["targets"][0]["status"], "error")
+            self.assertIn("Blocked non-public IP address", payload["targets"][0]["error"])
 
 
 if __name__ == "__main__":

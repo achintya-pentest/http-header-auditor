@@ -14,12 +14,19 @@ from http_header_auditor.analyzers import (
     PASSIVE_ALLOWLIST,
     analyze_cookies,
     analyze_headers,
+    analyze_info_disclosure,
     analyze_passive_paths,
     analyze_tls_and_redirects,
 )
 from http_header_auditor.client import fetch_passive_path, fetch_target, validate_http_url
 from http_header_auditor.models import AuditReport, SEVERITY_ORDER, TargetReport
 from http_header_auditor.reporter import format_json, format_markdown
+
+_THRESHOLD_SEVERITIES: dict[str, set[str]] = {
+    "high": {"High"},
+    "medium": {"High", "Medium"},
+    "low": {"High", "Medium", "Low"},
+}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -54,6 +61,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--output",
         help="Optional output file path (defaults to stdout).",
     )
+    parser.add_argument(
+        "--fail-on",
+        choices=("high", "medium", "low"),
+        default=None,
+        help="Exit with code 1 if any finding meets or exceeds this severity threshold.",
+    )
+    parser.add_argument(
+        "--no-private-ips",
+        action="store_true",
+        help="Block loopback, private, link-local, multicast, reserved, and unspecified IPs.",
+    )
     return parser
 
 
@@ -77,7 +95,10 @@ def _load_targets_from_file(file_path: str) -> list[str]:
 
 
 def audit_single_target(
-    raw_url: str, timeout: float, max_redirects: int
+    raw_url: str,
+    timeout: float,
+    max_redirects: int,
+    block_private_ips: bool = False,
 ) -> TargetReport:
     """Audit one target URL and return a TargetReport without raising on network errors."""
     try:
@@ -90,11 +111,17 @@ def audit_single_target(
             error=str(exc),
         )
 
-    fetch = fetch_target(validated, timeout=timeout, max_redirects=max_redirects)
+    fetch = fetch_target(
+        validated,
+        timeout=timeout,
+        max_redirects=max_redirects,
+        block_private_ips=block_private_ips,
+    )
     tls_info = {
         "is_https": fetch.is_https,
         "http_to_https_redirect": fetch.http_to_https_redirect,
         "tls_error": fetch.tls_error,
+        **fetch.tls_details,
     }
     findings = analyze_tls_and_redirects(fetch)
 
@@ -111,11 +138,16 @@ def audit_single_target(
         )
 
     findings.extend(analyze_headers(fetch.headers, is_https=fetch.is_https))
+    findings.extend(analyze_info_disclosure(fetch.headers))
     findings.extend(analyze_cookies(fetch.set_cookies, is_https=fetch.is_https))
 
     passive_raw = [
         fetch_passive_path(
-            fetch.final_url, path, timeout=timeout, method=method
+            fetch.final_url,
+            path,
+            timeout=timeout,
+            method=method,
+            block_private_ips=block_private_ips,
         )
         for path, method in PASSIVE_ALLOWLIST
     ]
@@ -135,11 +167,19 @@ def audit_single_target(
 
 
 def run_audit(
-    urls: list[str], timeout: float = 5.0, max_redirects: int = 5
+    urls: list[str],
+    timeout: float = 5.0,
+    max_redirects: int = 5,
+    block_private_ips: bool = False,
 ) -> AuditReport:
     """Run audit across all target URLs and build summary counts."""
     targets = [
-        audit_single_target(u, timeout=timeout, max_redirects=max_redirects)
+        audit_single_target(
+            u,
+            timeout=timeout,
+            max_redirects=max_redirects,
+            block_private_ips=block_private_ips,
+        )
         for u in urls
     ]
     by_severity = {sev: 0 for sev in SEVERITY_ORDER}
@@ -164,8 +204,19 @@ def run_audit(
     )
 
 
+def _exceeds_fail_threshold(report: AuditReport, fail_on: str | None) -> bool:
+    if fail_on is None:
+        return False
+    trigger_severities = _THRESHOLD_SEVERITIES[fail_on]
+    return any(
+        f.severity in trigger_severities
+        for target in report.targets
+        for f in target.findings
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint returning exit code 0 on audit completion or 2 on invalid input."""
+    """CLI entrypoint returning 0 on pass, 1 on --fail-on threshold, or 2 on invalid input."""
     parser = _build_parser()
     args = parser.parse_args(argv)
 
@@ -185,7 +236,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
-    report = run_audit(urls, timeout=args.timeout, max_redirects=args.max_redirects)
+    report = run_audit(
+        urls,
+        timeout=args.timeout,
+        max_redirects=args.max_redirects,
+        block_private_ips=args.no_private_ips,
+    )
     rendered = (
         format_json(report) if args.format == "json" else format_markdown(report)
     )
@@ -199,4 +255,4 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(rendered)
 
-    return 0
+    return 1 if _exceeds_fail_threshold(report, args.fail_on) else 0

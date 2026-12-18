@@ -96,3 +96,40 @@ Developers and security-conscious engineers need a lightweight, local-first CLI 
 | AC-05 | Markdown & JSON output | `--format md` produces valid structured Markdown and `--format json` produces valid parseable JSON containing severities (`High`, `Medium`, `Low`, `Info`) and remediation notes. | Automated `unittest` + CLI inspection | not_started |
 | AC-06 | Timeouts, max redirects & safe targets | Invalid URLs, non-HTTP(S) schemes (e.g., `file://`, `ftp://`), unreachable hosts, timeouts, and excessive redirects produce clear CLI errors without crashing. | Automated `unittest` | not_started |
 | AC-07 | Offline test suite | `python -m unittest` passes 100% locally using `http.server` with zero external internet calls. | `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest` | not_started |
+
+---
+
+## v1.1.0 Feature Cycle (Status: approved)
+
+- Date / version: 2026-12-18 / v1.1.0
+- Baseline: `v1.0.0` (`e831755`)
+- Status: approved
+
+### v1.1.0 Scope (Python standard-library-only)
+
+- **Deeper header parsing:**
+  - `Content-Security-Policy`: parse directives for `unsafe-inline`, `unsafe-eval`, wildcard `*`, and missing `default-src` / `object-src`.
+  - `Strict-Transport-Security`: check for short `max-age` values (`< 31536000`) and missing `includeSubDomains` / `preload`.
+  - CORS: flag `Access-Control-Allow-Origin: *` paired with `Access-Control-Allow-Credentials: true`.
+- **Rich TLS certificate observations:** Record TLS protocol version, negotiated cipher, certificate expiration date (warn if expiring soon, e.g., `<= 30` days), issuer, and SANs when HTTPS connects cleanly.
+- **Info-disclosure header checks:** Flag leaky headers (`Server` with version numbers, `X-Powered-By`, `X-AspNet-Version`, detailed `Via`) as `Info`/`Low`.
+- **CLI safety & CI flags:**
+  - `--fail-on {high,medium,low}`: returns non-zero exit code (`1`) when findings meet or exceed the threshold; default behavior remains exit `0` on completed audits and `2` on invalid CLI args.
+  - `--no-private-ips`: opt-in SSRF guard blocking loopback, private, and link-local IPs (including on redirect hops); default remains allowed for authorized local/lab use per `SEC-02`.
+
+### Explicit Exclusions for v1.1.0
+
+- No HTML or SARIF reports.
+- No baseline `--diff`.
+- No concurrency / `--workers`.
+- No active exploitation or external APIs.
+
+### v1.1.0 Acceptance Criteria
+
+| ID | Requirement | Observable acceptance criterion | Verification method | Status |
+|---|---|---|---|---|
+| AC-08 | Deeper CSP, HSTS, and CORS parsing | CSP weak directives (`unsafe-inline`, `unsafe-eval`, `*`, missing `default-src`/`object-src`), HSTS short `max-age` / missing `includeSubDomains`/`preload`, and `ACAO: *` + `ACAC: true` are detected with accurate severities. | Automated `unittest` | not_started |
+| AC-09 | Rich TLS observations | Clean HTTPS connections record protocol, cipher, expiry, issuer, and SANs in `tls_info` and Markdown/JSON output, and warn when a cert is expiring soon. | Automated `unittest` (mock `SSLSocket` cert/cipher metadata) | not_started |
+| AC-10 | Info-disclosure headers | `Server` with version numbers, `X-Powered-By`, `X-AspNet-Version`, and detailed `Via` are flagged as `Info`/`Low` without false-triggering on bare `Server` names without versions. | Automated `unittest` + local `http.server` | not_started |
+| AC-11 | `--fail-on` CI exit code | `--fail-on high\|medium\|low` returns `1` when any finding meets/exceeds the threshold and `0` otherwise; omitted `--fail-on` keeps `0`; invalid args keep `2`. | Automated `unittest` | not_started |
+| AC-12 | `--no-private-ips` SSRF guard | `--no-private-ips` blocks loopback/private/link-local targets on both initial URL and redirect hops; default mode continues to allow local targets. | Automated `unittest` + local `http.server` | not_started |

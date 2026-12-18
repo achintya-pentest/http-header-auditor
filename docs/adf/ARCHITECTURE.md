@@ -127,3 +127,39 @@ python -m http_header_auditor (--url URL | --file PATH) [--format {md,json}] [--
   - Route handlers simulate: secure headers, missing/weak headers, multiple `Set-Cookie` headers with varying flags, `301`/`302` redirects (including HTTP -> HTTPS observation, redirect loop exceeding `max_redirects`, and disallowed `file://` redirect hop), passive path responses (`200`/`404` for `robots.txt`, `.well-known/security.txt`, `.env`, `.git/HEAD`), slow/timeout endpoint, and oversized response body (`> 64 KiB`) to verify the body cap.
   - TLS certificate errors are tested deterministically using a local `ssl` socket/mock or `HTTPSConnection` error injection in unit tests so zero external network calls or external certs are required.
 - **Distribution / Usage:** Local CLI execution via `PYTHONPATH=src python -m http_header_auditor ...` (or editable/local install if desired, no external PyPI publish).
+
+---
+
+## 7. v1.1.0 Architecture Additions (Status: approved)
+
+### CLI Contract Additions (`cli.py`)
+```text
+python -m http_header_auditor (--url URL | --file PATH) [--format {md,json}] [--timeout SECONDS] [--max-redirects N] [--output PATH] [--fail-on {high,medium,low}] [--no-private-ips]
+```
+- `--fail-on {high,medium,low}`: Optional CI threshold. When set, `main()` returns exit code `1` if any finding across audited targets has severity `>= threshold` (`High` > `Medium` > `Low`). Default (omitted) preserves `0`. Invalid CLI args/inputs still return `2`.
+- `--no-private-ips`: Opt-in SSRF guard (`block_private_ips=True`). Default is `False` so local/lab auditing (`SEC-02`) continues to work out of the box.
+
+### Client Additions (`client.py`)
+- **Opt-In Private-IP / SSRF Guard:** When `block_private_ips=True`, `_ensure_public_host(hostname, port)` resolves the hostname via `socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)` before opening a socket (on both the initial target and every redirect hop, as well as passive path probes). Every resolved IP is checked with `ipaddress.ip_address(...)`; if `is_loopback`, `is_private`, `is_link_local`, `is_multicast`, `is_reserved`, or `is_unspecified` is true, the connection is aborted with a clear error message.
+- **Rich TLS Observation Capture:** On a clean `HTTPSConnection` request (after `conn.request` / `conn.getresponse`), `conn.sock` (when an `ssl.SSLSocket`) is inspected for:
+  - `protocol`: `sock.version()`
+  - `cipher`: `sock.cipher()[0]` (cipher suite name)
+  - `cert = sock.getpeercert()`: extracts `notAfter` (parsed to ISO-8601 UTC + days remaining via `ssl.cert_time_to_seconds`), `issuer` (formatted commonName / organizationName), and `subjectAltName` DNS/IP entries (`sans`).
+  - Stored in `FetchResult.tls_details` and `TargetReport.tls_info` (preserving existing `is_https`, `http_to_https_redirect`, `tls_error` keys for backward compatibility).
+
+### Analyzer Additions (`analyzers.py`)
+- **Deeper CSP (`HDR-CSP`):** Parse `;`-separated directives into `{directive: [tokens...]}`. Flag `unsafe-inline` / `unsafe-eval` (`Low` or `Medium`), wildcard `*` in source directives (`Medium`), and missing `default-src` or `object-src` (`Low`).
+- **Deeper HSTS (`HDR-HSTS`):** Parse `max-age=<int>` and directive tokens (`includeSubDomains`, `preload`). Flag `max-age < 31536000` (`Low`), missing `includeSubDomains` (`Info`/`Low`), and missing `preload` (`Info`).
+- **Credentialed Wildcard CORS (`HDR-CORS`):** If `Access-Control-Allow-Origin` is `*` and `Access-Control-Allow-Credentials` is `true` (case-insensitive), emit `High` severity finding.
+- **Info-Disclosure Headers (`HDR-INFO-*`):**
+  - `Server` containing a version pattern (e.g., `nginx/1.24.0`, `Apache/2.4.58`) -> `Low` (`HDR-INFO-SERVER`).
+  - `X-Powered-By` -> `Low` (`HDR-INFO-POWERED-BY`).
+  - `X-AspNet-Version` -> `Low` (`HDR-INFO-ASPNET`).
+  - `Via` with detailed proxy/version tokens -> `Info` (`HDR-INFO-VIA`).
+- **TLS Certificate Expiry (`TLS-CERT-EXPIRY` / `TLS-INFO`):** When `tls_info` has `not_after`, warn if expired (`High`) or expiring within 30 days (`Medium`), and record clean TLS metadata as `Info` (`TLS-INFO`).
+
+### Offline `unittest` Strategy for v1.1.0
+- Extend `tests/server_fixture.py` with routes returning weak CSP, short HSTS, credentialed wildcard CORS, and info-disclosure headers (`Server: nginx/1.25.3`, `X-Powered-By: PHP/8.2`, `X-AspNet-Version: 4.0.30319`, `Via: 1.1 proxy.local`).
+- Test `--no-private-ips` directly against the local `127.0.0.1` `ThreadingHTTPServer` (both direct target and redirect-to-localhost hop).
+- Test rich TLS observations and certificate expiry warnings deterministically using a mock `ssl.SSLSocket` (`version()`, `cipher()`, `getpeercert()`).
+- Test `--fail-on high|medium|low` exit codes (`1` vs `0` vs `2`).

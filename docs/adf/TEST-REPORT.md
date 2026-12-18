@@ -111,3 +111,92 @@ No defects found.
   - `test_validate_http_url_rejects_non_http_schemes` updated to reject embedded userinfo (`http://user:secret@127.0.0.1:8080/`).
   - `test_non_finite_timeout_and_userinfo_url_return_exit_code_2` (`SEC-03` & `SEC-04`).
   - `test_markdown_escapes_backticks_and_angle_brackets` (`SEC-01`).
+
+---
+
+## v1.1.0 QA Verification (2026-12-18)
+
+- **Project/build version:** `http-header-auditor` v1.1.0
+- **Date:** 2026-12-18
+- **Environment:** Windows, Python `3.14.10` (`C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe`)
+- **Tester/pass:** Independent QA Engineer (`adf-qa-debugging` skill)
+- **Execution mode:** `execution_mode: subagent (b74328a6-185b-42cd-9806-ff79cd141d11)`
+
+### Summary
+
+- **Passed:** 25 (plus 1 CLI `--help` smoke check)
+- **Failed:** 0
+- **Skipped:** 0
+- **Blocked:** 0
+
+### Commands and results
+
+| Check | Command/method | Result | Evidence/notes |
+|---|---|---|---|
+| Offline `unittest` suite | `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -t . -v` | Passed (exit code `0`) | `Ran 25 tests in 5.382s` — `OK` |
+| CLI `--help` check | `$env:PYTHONPATH = "src"; C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m http_header_auditor --help` | Passed (exit code `0`) | Displayed usage and all v1.0.0 + v1.1.0 flags (`--url`, `--file`, `--format`, `--timeout`, `--max-redirects`, `--output`, `--fail-on {high,medium,low}`, `--no-private-ips`) |
+
+### Verbatim `unittest` output
+
+```text
+test_cookie_flags_inspected_across_multiple_headers (tests.test_analyzers.AnalyzerTests.test_cookie_flags_inspected_across_multiple_headers) ... ok
+test_deeper_csp_hsts_and_credentialed_cors (tests.test_analyzers.AnalyzerTests.test_deeper_csp_hsts_and_credentialed_cors) ... ok
+test_http_to_https_redirect_and_tls_error_observations (tests.test_analyzers.AnalyzerTests.test_http_to_https_redirect_and_tls_error_observations) ... ok
+test_info_disclosure_headers_and_bare_server_ignored (tests.test_analyzers.AnalyzerTests.test_info_disclosure_headers_and_bare_server_ignored) ... ok
+test_missing_headers_and_wildcard_cors_flagged (tests.test_analyzers.AnalyzerTests.test_missing_headers_and_wildcard_cors_flagged) ... ok
+test_passive_paths_redact_env_and_git_secrets (tests.test_analyzers.AnalyzerTests.test_passive_paths_redact_env_and_git_secrets) ... ok
+test_secure_headers_produce_info_findings_only (tests.test_analyzers.AnalyzerTests.test_secure_headers_produce_info_findings_only) ... ok
+test_tls_metadata_and_expiring_cert_warnings (tests.test_analyzers.AnalyzerTests.test_tls_metadata_and_expiring_cert_warnings) ... ok
+test_batch_file_markdown_output_ignores_comments_and_handles_unreachable (tests.test_cli.CliTests.test_batch_file_markdown_output_ignores_comments_and_handles_unreachable) ... ok
+test_fail_on_threshold_exit_codes (tests.test_cli.CliTests.test_fail_on_threshold_exit_codes) ... ok
+test_invalid_single_url_and_missing_file_return_exit_code_2 (tests.test_cli.CliTests.test_invalid_single_url_and_missing_file_return_exit_code_2) ... ok
+test_markdown_escapes_backticks_and_angle_brackets (tests.test_cli.CliTests.test_markdown_escapes_backticks_and_angle_brackets) ... ok
+test_no_private_ips_cli_blocks_local_server (tests.test_cli.CliTests.test_no_private_ips_cli_blocks_local_server) ... ok
+test_non_finite_timeout_and_userinfo_url_return_exit_code_2 (tests.test_cli.CliTests.test_non_finite_timeout_and_userinfo_url_return_exit_code_2) ... ok
+test_single_url_json_output_and_redaction (tests.test_cli.CliTests.test_single_url_json_output_and_redaction) ... ok
+test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops (tests.test_client.ClientTests.test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops) ... ok
+test_passive_path_body_cap_truncates_large_payload (tests.test_client.ClientTests.test_passive_path_body_cap_truncates_large_payload) ... ok
+test_redirect_loop_stops_at_max_redirects (tests.test_client.ClientTests.test_redirect_loop_stops_at_max_redirects) ... ok
+test_redirect_to_file_scheme_is_blocked (tests.test_client.ClientTests.test_redirect_to_file_scheme_is_blocked) ... ok
+test_redirect_to_valid_path_is_followed (tests.test_client.ClientTests.test_redirect_to_valid_path_is_followed) ... ok
+test_rich_tls_details_extracted_from_ssl_socket (tests.test_client.ClientTests.test_rich_tls_details_extracted_from_ssl_socket) ... ok
+test_timeout_handled_cleanly (tests.test_client.ClientTests.test_timeout_handled_cleanly) ... ok
+test_tls_certificate_error_captured_without_crashing (tests.test_client.ClientTests.test_tls_certificate_error_captured_without_crashing) ... ok
+test_validate_http_url_accepts_http_and_https (tests.test_client.ClientTests.test_validate_http_url_accepts_http_and_https) ... ok
+test_validate_http_url_rejects_non_http_schemes (tests.test_client.ClientTests.test_validate_http_url_rejects_non_http_schemes) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 5.382s
+
+OK
+```
+
+### v1.1.0 Acceptance criteria coverage (`AC-08`..`AC-12`)
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| `AC-08` (`REQ-11`) | Pass | `test_deeper_csp_hsts_and_credentialed_cors` verifies weak CSP (`unsafe-inline`, `*`, missing `default-src`/`object-src` -> `Medium`), short HSTS (`max-age=86400` -> `Low`), and `ACAO: *` + `ACAC: true` (`High`). |
+| `AC-09` (`REQ-12`) | Pass | `test_rich_tls_details_extracted_from_ssl_socket` verifies `protocol`, `cipher`, `issuer`, `sans`, and `days_remaining` extraction from `ssl.SSLSocket`; `test_tls_metadata_and_expiring_cert_warnings` verifies `TLS-INFO` (`Info`) and `TLS-CERT-EXPIRY` (`Medium` when `days_remaining <= 30`). |
+| `AC-10` (`REQ-13`) | Pass | `test_info_disclosure_headers_and_bare_server_ignored` verifies `Server` with version (`Low`), `X-Powered-By` (`Low`), `X-AspNet-Version` (`Low`), `Via` (`Info`), and confirms bare `Server: cloudflare` is ignored. |
+| `AC-11` (`REQ-14`) | Pass | `test_fail_on_threshold_exit_codes` verifies `--fail-on high` exits `1` when High findings are present and omitted `--fail-on` exits `0`; CLI `--help` confirms `--fail-on {high,medium,low}` option. |
+| `AC-12` (`REQ-15`) | Pass | `test_no_private_ips_cli_blocks_local_server` and `test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops` verify `--no-private-ips` blocks `127.0.0.1` (`LocalTestServer`), IPv4-mapped IPv6 `::ffff:127.0.0.1`, link-local `169.254.169.254`, unspecified `0.0.0.0`, and multicast `224.0.0.1`, while default allows local server auditing. |
+
+### Defects and limitations observed
+
+- **Defects found:** None.
+- **Limitations / untested areas:**
+  - `test_rich_tls_details_extracted_from_ssl_socket` uses a mocked `ssl.SSLSocket` / `_open_connection` rather than a live local TLS server.
+  - `test_fail_on_threshold_exit_codes` exercises `--fail-on high` (exit `1`) and omitted `--fail-on` (exit `0`); `--fail-on medium` and `--fail-on low` threshold branches and the exit-`0` path when `--fail-on` is set above all finding severities are verified by code inspection in `cli.py` rather than dedicated test assertions.
+  - `test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops` verifies direct `127.0.0.1` blocking and `_ensure_public_host` IP checks; redirect-hop blocking is verified by inspection of `fetch_target` in `client.py` (which calls `_ensure_public_host` on every hop) rather than a multi-hop mock DNS redirect test.
+
+---
+
+## v1.1.0 Post-Hardening Regression Verification (2026-12-18)
+
+- **Execution mode:** `execution_mode: sequential` (coordinator regression pass after `SEC-05`, `SEC-06`, `SEC-07` hardening)
+- **Command:** `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -t . -v`
+- **Result:** `Ran 27 tests in 5.392s` — `OK` (Passed: 27, Failed: 0, Skipped: 0, exit code `0`).
+- **New tests added & verified:**
+  - `test_no_private_ips_pins_validated_ip_and_preserves_host_header` (`SEC-05`)
+  - `test_duplicate_csp_directives_use_first_directive_wins` (`SEC-06`)
+  - `test_markdown_escapes_backticks_and_angle_brackets` extended with SANs backtick/HTML escaping (`SEC-07`)

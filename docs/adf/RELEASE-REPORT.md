@@ -58,3 +58,38 @@
 ## Manual steps / approvals required
 
 - **User sign-off required** before creating the local v1.0 Git checkpoint commit (no auto-commit/push performed).
+
+---
+
+## v1.1.0 Release Readiness (2026-12-18)
+
+- **Product/build version:** `http-header-auditor` v1.1.0
+- **Recommendation:** `ready`
+
+### v1.1.0 Delivered Scope
+
+- Deeper CSP directive parsing (`unsafe-inline`, `unsafe-eval`, `*`, missing `default-src`/`object-src`, first-directive-wins per `SEC-06`), deeper HSTS checks (`max-age < 31536000`, `includeSubDomains`, `preload`), and credentialed wildcard CORS (`ACAO: *` + `ACAC: true` -> `High`).
+- Rich TLS connection metadata (`protocol`, `cipher`, `not_after`, `days_remaining`, `issuer`, `sans`) and certificate expiry warnings (`<= 30` days `Medium`, expired `High`).
+- Info-disclosure header checks (`Server` with version, `X-Powered-By`, `X-AspNet-Version`, `Via`).
+- Opt-in `--fail-on {high,medium,low}` CI exit threshold (`1` when met/exceeded, `0` default, `2` invalid CLI args).
+- Opt-in `--no-private-ips` SSRF guard blocking loopback, private, link-local, multicast, reserved, unspecified, and IPv4-mapped IPv6 addresses on initial targets, redirect hops, and passive probes, with validated-IP socket pinning (`SEC-05`).
+
+### v1.1.0 Requirements-to-Evidence Matrix
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| `REQ-11` (`AC-08`: Deeper CSP, HSTS, CORS) | Met | `analyzers.py` (`_parse_csp`, `analyze_headers`); verified by `test_deeper_csp_hsts_and_credentialed_cors` and `test_duplicate_csp_directives_use_first_directive_wins`. |
+| `REQ-12` (`AC-09`: Rich TLS observations & expiry) | Met | `client.py` (`_extract_tls_details`), `analyzers.py` (`TLS-INFO`, `TLS-CERT-EXPIRY`), `reporter.py`; verified by `test_rich_tls_details_extracted_from_ssl_socket` and `test_tls_metadata_and_expiring_cert_warnings`. |
+| `REQ-13` (`AC-10`: Info-disclosure headers) | Met | `analyzers.py` (`analyze_info_disclosure`); verified by `test_info_disclosure_headers_and_bare_server_ignored`. |
+| `REQ-14` (`AC-11`: `--fail-on` CI exit code) | Met | `cli.py` (`_exceeds_fail_threshold`); verified by `test_fail_on_threshold_exit_codes`. |
+| `REQ-15` (`AC-12`: `--no-private-ips` SSRF guard) | Met | `client.py` (`_is_disallowed_ip`, `_ensure_public_host`, `_PinnedHTTPSConnection`); verified by `test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops`, `test_no_private_ips_pins_validated_ip_and_preserves_host_header`, `test_no_private_ips_cli_blocks_local_server`. |
+
+### v1.1.0 Build, Test & Security Summary
+
+- **QA subagent pass (`execution_mode: subagent (b74328a6-185b-42cd-9806-ff79cd141d11)`):** `25/25` passed (`5.382s`).
+- **Security subagent pass (`execution_mode: subagent (bd33d7b3-a075-40cb-801d-cc732e544bdf)`):** 0 High, 1 Medium (`SEC-05`), 2 Low (`SEC-06`, `SEC-07`), 1 Info (`SEC-08`).
+- **Post-hardening regression (`execution_mode: sequential`):** `Ran 27 tests in 5.392s — OK` (`27/27` passed, 0 failed, 0 skipped). `SEC-05`, `SEC-06`, and `SEC-07` are **Verified / Mitigated**; `SEC-08` is **Accepted / Documented** in `SECURITY-REPORT.md` and `README.md`.
+
+### Manual Steps / Approvals Required
+
+- **User sign-off required** before creating the local v1.1.0 Git commit and tag (no auto-commit/push performed).

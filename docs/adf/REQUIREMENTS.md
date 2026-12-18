@@ -51,3 +51,29 @@
 | `AC-05` | `REQ-06` | `--format md` outputs structured Markdown and `--format json` outputs valid JSON with `High`/`Medium`/`Low`/`Info` severities and remediation notes. | `unittest` + JSON parse check |
 | `AC-06` | `REQ-07` | Invalid URLs, non-HTTP(S) schemes, unreachable hosts, timeouts, and >max-redirects fail gracefully with clear error output. | `unittest` |
 | `AC-07` | `REQ-08` | Full `unittest` suite runs offline against local `http.server` and passes all tests. | `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest` |
+
+---
+
+## 6. v1.1.0 Feature Requirements (Status: approved)
+
+- `REQ-11`: **Deeper Header Parsing** — Parse `Content-Security-Policy` directives (`unsafe-inline`, `unsafe-eval`, wildcard `*`, missing `default-src`/`object-src`), `Strict-Transport-Security` (`max-age < 31536000`, missing `includeSubDomains`/`preload`), and `Access-Control-Allow-Origin: *` paired with `Access-Control-Allow-Credentials: true`.
+- `REQ-12`: **Rich TLS Certificate Observations** — On clean HTTPS connections, capture TLS protocol version, negotiated cipher, certificate expiration date (with warning if expiring within 30 days or expired), issuer, and SANs in `tls_info` and reports.
+- `REQ-13`: **Info-Disclosure Header Checks** — Flag `Server` (when containing version numbers), `X-Powered-By`, `X-AspNet-Version`, and detailed `Via` headers as `Info`/`Low`.
+- `REQ-14`: **CI Threshold Exit Flag (`--fail-on`)** — Support `--fail-on high|medium|low` returning exit code `1` when findings meet or exceed the threshold, while preserving default exit `0` on completed audits and `2` on invalid CLI args.
+- `REQ-15`: **Opt-In SSRF Guard (`--no-private-ips`)** — Support `--no-private-ips` to block loopback, private, link-local, reserved, multicast, and unspecified IP addresses on both initial targets and redirect hops (default remains allowed for local/lab auditing).
+
+### v1.1.0 Exclusions (Out of Scope)
+- HTML or SARIF output formats.
+- Baseline `--diff` comparison.
+- Concurrency / `--workers`.
+- Active exploitation or external APIs.
+
+### v1.1.0 Acceptance Criteria
+
+| AC ID | Requirement | Observable / Testable Criterion | Verification Method |
+|---|---|---|---|
+| `AC-08` | `REQ-11` | CSP weak directives/missing `default-src` or `object-src`, HSTS short `max-age` / missing `includeSubDomains` or `preload`, and `ACAO: *` + `ACAC: true` are reported with expected severities. | `unittest` |
+| `AC-09` | `REQ-12` | Clean HTTPS connections populate `protocol`, `cipher`, `not_after`, `issuer`, and `sans` in `tls_info` and warn on soon-to-expire certificates. | `unittest` |
+| `AC-10` | `REQ-13` | `Server` with version, `X-Powered-By`, `X-AspNet-Version`, and detailed `Via` are flagged as `Info`/`Low`. | `unittest` + local `http.server` |
+| `AC-11` | `REQ-14` | `--fail-on high\|medium\|low` exits `1` when threshold is met/exceeded and `0` otherwise; omitted flag keeps `0`. | `unittest` |
+| `AC-12` | `REQ-15` | `--no-private-ips` blocks `127.0.0.1`/`localhost`/private/link-local IPs on initial URL and redirect hops; default allows them. | `unittest` + local `http.server` |

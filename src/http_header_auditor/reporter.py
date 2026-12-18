@@ -61,6 +61,17 @@ def format_markdown(report: AuditReport) -> str:
         )
         if target.error:
             lines.append(f"- **Error:** {_escape_md_cell(target.error)}")
+        if target.tls_info.get("protocol") or target.tls_info.get("cipher"):
+            proto = _escape_md_code(str(target.tls_info.get("protocol") or "N/A"))
+            cipher = _escape_md_code(str(target.tls_info.get("cipher") or "N/A"))
+            not_after = _escape_md_code(str(target.tls_info.get("not_after") or "N/A"))
+            issuer = _escape_md_cell(str(target.tls_info.get("issuer") or "N/A"))
+            sans = target.tls_info.get("sans") or []
+            sans_preview = ", ".join(f"`{_escape_md_code(str(s))}`" for s in sans[:5]) or "None"
+            lines.append(
+                f"- **TLS Details:** `{proto}` / `{cipher}` | **Expires:** `{not_after}` | "
+                f"**Issuer:** {issuer} | **SANs ({len(sans)}):** {sans_preview}"
+            )
 
         if target.redirects:
             lines.append(f"- **Redirects ({len(target.redirects)}):**")

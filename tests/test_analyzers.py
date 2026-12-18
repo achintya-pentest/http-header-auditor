@@ -7,6 +7,7 @@ import unittest
 from http_header_auditor.analyzers import (
     analyze_cookies,
     analyze_headers,
+    analyze_info_disclosure,
     analyze_passive_paths,
     analyze_tls_and_redirects,
 )
@@ -93,6 +94,67 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(by_id["PATH-GIT"].severity, "High")
         self.assertNotIn("refs/heads/main", by_id["PATH-GIT"].evidence)
         self.assertEqual(by_id["PATH-SECURITY-TXT"].severity, "Low")
+
+    def test_deeper_csp_hsts_and_credentialed_cors(self) -> None:
+        headers = {
+            "content-security-policy": "script-src 'unsafe-inline' *",
+            "strict-transport-security": "max-age=86400",
+            "access-control-allow-origin": "*",
+            "access-control-allow-credentials": "true",
+        }
+        findings = analyze_headers(headers, is_https=True)
+        by_id = {f.check_id: f for f in findings}
+        self.assertEqual(by_id["HDR-CSP"].severity, "Medium")
+        self.assertEqual(by_id["HDR-HSTS"].severity, "Low")
+        self.assertIn("max-age=86400", by_id["HDR-HSTS"].evidence)
+        self.assertEqual(by_id["HDR-CORS"].severity, "High")
+
+    def test_duplicate_csp_directives_use_first_directive_wins(self) -> None:
+        headers = {
+            "content-security-policy": "default-src 'self'; script-src *; script-src 'self'",
+        }
+        findings = analyze_headers(headers, is_https=True)
+        by_id = {f.check_id: f for f in findings}
+        self.assertEqual(by_id["HDR-CSP"].severity, "Medium")
+        self.assertIn("Wildcard '*'", by_id["HDR-CSP"].title)
+
+    def test_info_disclosure_headers_and_bare_server_ignored(self) -> None:
+        leaky = analyze_info_disclosure(
+            {
+                "server": "nginx/1.25.3",
+                "x-powered-by": "PHP/8.2.1",
+                "x-aspnet-version": "4.0.30319",
+                "via": "1.1 proxy.local",
+            }
+        )
+        by_id = {f.check_id: f for f in leaky}
+        self.assertEqual(by_id["HDR-INFO-SERVER"].severity, "Low")
+        self.assertEqual(by_id["HDR-INFO-POWERED-BY"].severity, "Low")
+        self.assertEqual(by_id["HDR-INFO-ASPNET"].severity, "Low")
+        self.assertEqual(by_id["HDR-INFO-VIA"].severity, "Info")
+
+        bare = analyze_info_disclosure({"server": "cloudflare"})
+        self.assertEqual(bare, [])
+
+    def test_tls_metadata_and_expiring_cert_warnings(self) -> None:
+        fetch = FetchResult(
+            target_url="https://example.local",
+            final_url="https://example.local",
+            status_code=200,
+            is_https=True,
+            tls_details={
+                "protocol": "TLSv1.3",
+                "cipher": "TLS_AES_256_GCM_SHA384",
+                "issuer": "commonName=Test CA",
+                "not_after": "2026-12-25T00:00:00+00:00",
+                "days_remaining": 7,
+                "sans": ["example.local"],
+            },
+        )
+        findings = analyze_tls_and_redirects(fetch)
+        by_id = {f.check_id: f for f in findings}
+        self.assertEqual(by_id["TLS-INFO"].severity, "Info")
+        self.assertEqual(by_id["TLS-CERT-EXPIRY"].severity, "Medium")
 
 
 if __name__ == "__main__":

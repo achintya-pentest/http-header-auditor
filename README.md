@@ -86,3 +86,10 @@ C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest disc
 
 - **Authorized local/lab CLI use:** By design, `http-header-auditor` permits loopback (`127.0.0.1`, `localhost`) and private network addresses so developers can audit local servers and run offline `http.server` tests. Only run against authorized targets.
 - **Guardrails:** Enforces `http`/`https`-only scheme validation on initial URLs and every redirect hop (`DEC-03`), rejects embedded URL credentials (`user:pass@host`), caps response reads at 64 KiB (`DEC-04`), enforces finite `--timeout` and `--max-redirects`, and redacts `.env`/`.git/HEAD` body contents from reports.
+
+### v1.1.0 Additions
+
+- **Deeper Header & TLS Checks:** Parses CSP directives (`unsafe-inline`, `unsafe-eval`, `*`, missing `default-src`/`object-src`, first-directive-wins), HSTS (`max-age < 31536000`, `includeSubDomains`, `preload`), credentialed wildcard CORS (`ACAO: *` + `ACAC: true`), info-disclosure headers (`Server` with version, `X-Powered-By`, `X-AspNet-Version`, `Via`), and rich TLS metadata (protocol, cipher, expiry warning, issuer, SANs).
+- **CI & SSRF Flags:**
+  - `--fail-on {high,medium,low}`: exits `1` when any finding meets/exceeds the threshold (`0` otherwise; `2` on invalid CLI args). Note (`SEC-08`): non-TLS target errors (`status="error"`, e.g. connection/timeout failures with 0 findings) do not trigger `--fail-on`.
+  - `--no-private-ips`: opt-in SSRF guard blocking loopback, private, link-local, multicast, reserved, and unspecified IPs (including IPv4-mapped IPv6) on initial targets, redirect hops, and passive probes, with validated-IP socket pinning (`SEC-05`).
