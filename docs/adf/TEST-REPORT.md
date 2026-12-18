@@ -200,3 +200,128 @@ OK
   - `test_no_private_ips_pins_validated_ip_and_preserves_host_header` (`SEC-05`)
   - `test_duplicate_csp_directives_use_first_directive_wins` (`SEC-06`)
   - `test_markdown_escapes_backticks_and_angle_brackets` extended with SANs backtick/HTML escaping (`SEC-07`)
+
+---
+
+## v1.2.0 QA Verification (2026-12-18)
+
+- **Project/build version:** `http-header-auditor` v1.2.0
+- **Date:** 2026-12-18
+- **Environment:** Windows, Python `3.14.10` (`C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe`)
+- **Tester/pass:** Independent QA Engineer (`adf-qa-debugging` skill)
+- **Execution mode:** `execution_mode: subagent (fa5eb898-1f89-4ba2-8ecd-141c72fd7e4e)`
+
+### Summary
+
+- **Passed:** 32 (plus 1 CLI `--help` smoke check)
+- **Failed:** 0
+- **Skipped:** 0
+- **Blocked:** 0
+
+### Commands and results
+
+| Check | Command/method | Result | Evidence/notes |
+|---|---|---|---|
+| Offline `unittest` suite | `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -t . -v` | Passed (exit code `0`) | `Ran 32 tests in 7.221s` — `OK` |
+| CLI `--help` check | `$env:PYTHONPATH = "src"; C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m http_header_auditor --help` | Passed (exit code `0`) | Displayed usage and all v1.0.0 + v1.1.0 + v1.2.0 flags (`--workers`, `--delay`, `--diff` included) |
+
+### Verbatim `unittest` output
+
+```text
+test_cookie_flags_inspected_across_multiple_headers (tests.test_analyzers.AnalyzerTests.test_cookie_flags_inspected_across_multiple_headers) ... ok
+test_deeper_csp_hsts_and_credentialed_cors (tests.test_analyzers.AnalyzerTests.test_deeper_csp_hsts_and_credentialed_cors) ... ok
+test_duplicate_csp_directives_use_first_directive_wins (tests.test_analyzers.AnalyzerTests.test_duplicate_csp_directives_use_first_directive_wins) ... ok
+test_http_to_https_redirect_and_tls_error_observations (tests.test_analyzers.AnalyzerTests.test_http_to_https_redirect_and_tls_error_observations) ... ok
+test_info_disclosure_headers_and_bare_server_ignored (tests.test_analyzers.AnalyzerTests.test_info_disclosure_headers_and_bare_server_ignored) ... ok
+test_missing_headers_and_wildcard_cors_flagged (tests.test_analyzers.AnalyzerTests.test_missing_headers_and_wildcard_cors_flagged) ... ok
+test_passive_paths_redact_env_and_git_secrets (tests.test_analyzers.AnalyzerTests.test_passive_paths_redact_env_and_git_secrets) ... ok
+test_secure_headers_produce_info_findings_only (tests.test_analyzers.AnalyzerTests.test_secure_headers_produce_info_findings_only) ... ok
+test_tls_metadata_and_expiring_cert_warnings (tests.test_analyzers.AnalyzerTests.test_tls_metadata_and_expiring_cert_warnings) ... ok
+test_batch_file_markdown_output_ignores_comments_and_handles_unreachable (tests.test_cli.CliTests.test_batch_file_markdown_output_ignores_comments_and_handles_unreachable) ... ok
+test_diff_end_to_end_md_and_json_with_fail_on (tests.test_cli.CliTests.test_diff_end_to_end_md_and_json_with_fail_on) ... ok
+test_fail_on_threshold_exit_codes (tests.test_cli.CliTests.test_fail_on_threshold_exit_codes) ... ok
+test_invalid_single_url_and_missing_file_return_exit_code_2 (tests.test_cli.CliTests.test_invalid_single_url_and_missing_file_return_exit_code_2) ... ok
+test_invalid_workers_delay_and_diff_return_exit_code_2 (tests.test_cli.CliTests.test_invalid_workers_delay_and_diff_return_exit_code_2) ... ok
+test_markdown_escapes_backticks_and_angle_brackets (tests.test_cli.CliTests.test_markdown_escapes_backticks_and_angle_brackets) ... ok
+test_no_private_ips_cli_blocks_local_server (tests.test_cli.CliTests.test_no_private_ips_cli_blocks_local_server) ... ok
+test_non_finite_timeout_and_userinfo_url_return_exit_code_2 (tests.test_cli.CliTests.test_non_finite_timeout_and_userinfo_url_return_exit_code_2) ... ok
+test_single_url_json_output_and_redaction (tests.test_cli.CliTests.test_single_url_json_output_and_redaction) ... ok
+test_workers_preserve_deterministic_order_and_delay_rate_limits (tests.test_cli.CliTests.test_workers_preserve_deterministic_order_and_delay_rate_limits) ... ok
+test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops (tests.test_client.ClientTests.test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops) ... ok
+test_no_private_ips_pins_validated_ip_and_preserves_host_header (tests.test_client.ClientTests.test_no_private_ips_pins_validated_ip_and_preserves_host_header) ... ok
+test_passive_path_body_cap_truncates_large_payload (tests.test_client.ClientTests.test_passive_path_body_cap_truncates_large_payload) ... ok
+test_redirect_loop_stops_at_max_redirects (tests.test_client.ClientTests.test_redirect_loop_stops_at_max_redirects) ... ok
+test_redirect_to_file_scheme_is_blocked (tests.test_client.ClientTests.test_redirect_to_file_scheme_is_blocked) ... ok
+test_redirect_to_valid_path_is_followed (tests.test_client.ClientTests.test_redirect_to_valid_path_is_followed) ... ok
+test_rich_tls_details_extracted_from_ssl_socket (tests.test_client.ClientTests.test_rich_tls_details_extracted_from_ssl_socket) ... ok
+test_timeout_handled_cleanly (tests.test_client.ClientTests.test_timeout_handled_cleanly) ... ----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 55526)
+ok
+test_tls_certificate_error_captured_without_crashing (tests.test_client.ClientTests.test_tls_certificate_error_captured_without_crashing) ... ok
+test_validate_http_url_accepts_http_and_https (tests.test_client.ClientTests.test_validate_http_url_accepts_http_and_https) ... ok
+test_validate_http_url_rejects_non_http_schemes (tests.test_client.ClientTests.test_validate_http_url_rejects_non_http_schemes) ... ok
+test_compute_diff_preserves_duplicate_identical_findings_via_multiset (tests.test_diff.DiffTests.test_compute_diff_preserves_duplicate_identical_findings_via_multiset) ... ok
+test_load_baseline_rejects_missing_and_malformed_json (tests.test_diff.DiffTests.test_load_baseline_rejects_missing_and_malformed_json) ... Traceback (most recent call last):
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 500, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 488, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "C:\Users\hpo\Downloads\ADF_v0.2_Starter_Pack\http-header-auditor\tests\server_fixture.py", line 42, in do_GET
+    self._route()
+    ~~~~~~~~~~~^^
+  File "C:\Users\hpo\Downloads\ADF_v0.2_Starter_Pack\http-header-auditor\tests\server_fixture.py", line 94, in _route
+    self._send(200, b"slow")
+    ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Users\hpo\Downloads\ADF_v0.2_Starter_Pack\http-header-auditor\tests\server_fixture.py", line 36, in _send
+    self.wfile.write(body)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionAbortedError: [WinError 10053] An established connection was aborted by the software in your host machine
+----------------------------------------
+ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 7.221s
+
+OK
+```
+
+### v1.2.0 Acceptance criteria coverage (`AC-13`..`AC-15`)
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| `AC-13` (`REQ-16`) | Pass | `test_workers_preserve_deterministic_order_and_delay_rate_limits` verifies `--workers 3` audits 4 batch URLs concurrently (including `/slow`) while preserving exact input URL order; `test_invalid_workers_delay_and_diff_return_exit_code_2` verifies `--workers 0` returns exit `2` (`cli.py` enforces `args.workers < 1`). |
+| `AC-14` (`REQ-17`) | Pass | `test_workers_preserve_deterministic_order_and_delay_rate_limits` verifies `--workers 3 --delay 0.05` spaces target starts across 4 URLs (`elapsed >= 0.14s`); `test_invalid_workers_delay_and_diff_return_exit_code_2` verifies `--delay -0.5`, `nan`, and `inf` return exit `2`. |
+| `AC-15` (`REQ-18`) | Pass | `test_diff_end_to_end_md_and_json_with_fail_on` verifies `--diff` in both `json` and `md` formats (plus `--fail-on high` exit `1`); `test_compute_diff_preserves_duplicate_identical_findings_via_multiset` verifies `new`, `resolved`, and `unchanged` multiset classification and removed targets; `test_load_baseline_rejects_missing_and_malformed_json` and `test_invalid_workers_delay_and_diff_return_exit_code_2` verify missing/malformed baseline JSON returns `ValueError` / exit `2`. |
+
+### Defects and limitations observed
+
+- **Defects found:** None.
+- **Limitations / untested areas:**
+  - `--workers -1` is validated by the same `if args.workers < 1:` branch tested with `--workers 0` rather than a separate `-1` test case.
+  - During `test_timeout_handled_cleanly`, the local `ThreadingHTTPServer` thread logs a `ConnectionAbortedError: [WinError 10053]` traceback to stderr when the client closes the timed-out socket before `/slow` finishes sleeping; the client handles the timeout cleanly and all 32 tests pass.
+
+---
+
+## v1.2.0 Post-Hardening Regression Verification (2026-12-18)
+
+- **Execution mode:** `execution_mode: sequential` (coordinator regression pass after `SEC-09`, `SEC-10`, `SEC-11` hardening)
+- **Command:** `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -t . -v`
+- **Result:** `Ran 34 tests in 7.194s` — `OK` (Passed: 34, Failed: 0, Skipped: 0, exit code `0`).
+- **New tests added & verified:**
+  - `test_invalid_workers_delay_and_diff_return_exit_code_2` extended with `--workers 65` (`SEC-09`)
+  - `test_diff_markdown_escapes_pipe_in_check_id` (`SEC-10`)
+  - `test_baseline_rejects_oversized_and_deeply_nested_json` (`SEC-11`)

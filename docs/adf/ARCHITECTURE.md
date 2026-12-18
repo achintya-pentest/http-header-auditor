@@ -163,3 +163,41 @@ python -m http_header_auditor (--url URL | --file PATH) [--format {md,json}] [--
 - Test `--no-private-ips` directly against the local `127.0.0.1` `ThreadingHTTPServer` (both direct target and redirect-to-localhost hop).
 - Test rich TLS observations and certificate expiry warnings deterministically using a mock `ssl.SSLSocket` (`version()`, `cipher()`, `getpeercert()`).
 - Test `--fail-on high|medium|low` exit codes (`1` vs `0` vs `2`).
+
+---
+
+## 8. v1.2.0 Architecture Additions (Status: approved)
+
+### CLI Contract Additions (`cli.py`)
+```text
+python -m http_header_auditor (--url URL | --file PATH) [--format {md,json}] [--timeout SECONDS] [--max-redirects N] [--output PATH] [--fail-on {high,medium,low}] [--no-private-ips] [--workers N] [--delay SECONDS] [--diff BASELINE_JSON]
+```
+- `--workers N` (`int`, default `1`): Must be `>= 1` (exit `2` otherwise). When `workers > 1` and `len(urls) > 1`, targets are audited via `concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(urls)))`.
+- `--delay SECONDS` (`float`, default `0.0`): Must be `math.isfinite(delay)` and `>= 0.0` (exit `2` otherwise).
+- `--diff BASELINE_JSON` (`str`, optional): Loaded and validated *before* running the audit so missing/unreadable/malformed baseline files fail fast with exit `2`.
+
+### Thread-Safety for `--delay` + `--workers` (`cli.py`)
+- A lightweight `_RateLimiter(delay: float)` class using `threading.Lock` and `time.monotonic()` coordinates target start times across worker threads:
+  - Under `self._lock`, `acquire()` computes `wait_until = max(now, self._next_allowed)` and advances `self._next_allowed = wait_until + self._delay`.
+  - The lock is released *before* calling `time.sleep(wait_until - now)` so worker threads do not block each other while waiting for their scheduled slot, while still guaranteeing at least `delay` seconds between consecutive target starts.
+  - When `delay == 0.0`, `acquire()` is a no-op.
+
+### Deterministic Output Ordering (`cli.py`)
+- Even when `--workers > 1` causes targets to complete out of order, `run_audit()` uses `executor.map(...)` (or index-keyed future collection) so `AuditReport.targets` and `summary` counts are always in the exact input URL order.
+
+### Baseline Diffing & Finding-Identity Key (`diff.py` / `models.py` / `reporter.py`)
+- **Baseline validation:** `_load_baseline_report(path)` reads UTF-8 JSON, verifies it is a JSON object (`dict`) containing `"targets"` (`list`), and validates each target entry has `"target_url"` (`str`) and `"findings"` (`list` of dicts with `"check_id"`, `"title"`, `"severity"`). Malformed structures raise `ValueError` -> exit `2`.
+- **Finding-identity key:** Within each `target_url`, findings are identified by the tuple `(check_id, title, severity)`.
+  - `check_id` identifies the rule (e.g., `HDR-CSP`, `COOKIE-HTTPONLY`, `PATH-ENV`, `TLS-CERT`).
+  - `title` disambiguates per-cookie findings (e.g., `Cookie 'session' missing HttpOnly flag`) and specific sub-checks.
+  - `severity` ensures a severity change (e.g., `Medium` -> `High`) surfaces as resolved at old severity and new at new severity.
+  - Set arithmetic (or `collections.Counter` if duplicate identical keys ever appear) computes `new`, `resolved`, and `unchanged` lists deterministically, plus `removed_targets` if a baseline target was not in the current run.
+- **Report representation:**
+  - `AuditReport.diff` (optional `dict` on `AuditReport`, omitted or `None` when `--diff` is not used so existing v1.0/v1.1 JSON output remains clean).
+  - `--format json`: includes `"diff": {"baseline_path": ..., "summary": {"new": int, "resolved": int, "unchanged": int}, "targets": [...]}`.
+  - `--format md`: appends a `## Baseline Diff` section with summary counts and per-target `New`, `Resolved`, and `Unchanged` findings (all cells escaped via `_escape_md_cell` / `_escape_md_code`).
+
+### Offline `unittest` Strategy for v1.2.0
+- Test `--workers 3` against local `ThreadingHTTPServer` with multiple targets (including an intentionally slow route `/slow-ok` or mixed routes) to verify concurrent execution completes and output `targets` preserve exact input order.
+- Test `--delay 0.05` with `--workers 2` to verify elapsed time respects spacing, and test `--workers 0`, `--delay -1`, `--delay nan`, `--delay inf` return exit `2`.
+- Test `--diff` end-to-end (new, resolved, unchanged findings in both `json` and `md`) and invalid/missing/malformed baseline JSON returning exit `2`.

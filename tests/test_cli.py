@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -166,6 +167,98 @@ class CliTests(unittest.TestCase):
             payload = json.loads(out.getvalue())
             self.assertEqual(payload["targets"][0]["status"], "error")
             self.assertIn("Blocked non-public IP address", payload["targets"][0]["error"])
+
+    def test_workers_preserve_deterministic_order_and_delay_rate_limits(self) -> None:
+        with LocalTestServer() as srv:
+            with tempfile.TemporaryDirectory() as tmp:
+                url_file = Path(tmp) / "targets.txt"
+                urls = [
+                    f"{srv.base_url}/slow",
+                    f"{srv.base_url}/secure",
+                    f"{srv.base_url}/insecure",
+                    f"{srv.base_url}/leaky",
+                ]
+                url_file.write_text("\n".join(urls), encoding="utf-8")
+
+                out = io.StringIO()
+                start = time.monotonic()
+                with redirect_stdout(out):
+                    code = main(
+                        [
+                            "--file",
+                            str(url_file),
+                            "--workers",
+                            "3",
+                            "--delay",
+                            "0.05",
+                            "--format",
+                            "json",
+                        ]
+                    )
+                elapsed = time.monotonic() - start
+                self.assertEqual(code, 0)
+                self.assertGreaterEqual(elapsed, 0.14)
+                payload = json.loads(out.getvalue())
+                self.assertEqual([t["target_url"] for t in payload["targets"]], urls)
+
+    def test_invalid_workers_delay_and_diff_return_exit_code_2(self) -> None:
+        for bad_args in (
+            ["--url", "http://127.0.0.1:8080/", "--workers", "0"],
+            ["--url", "http://127.0.0.1:8080/", "--workers", "65"],
+            ["--url", "http://127.0.0.1:8080/", "--delay", "-0.5"],
+            ["--url", "http://127.0.0.1:8080/", "--delay", "nan"],
+            ["--url", "http://127.0.0.1:8080/", "--delay", "inf"],
+            ["--url", "http://127.0.0.1:8080/", "--diff", "missing_baseline_999.json"],
+        ):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code = main(bad_args)
+            self.assertEqual(code, 2)
+
+    def test_diff_end_to_end_md_and_json_with_fail_on(self) -> None:
+        with LocalTestServer() as srv:
+            with tempfile.TemporaryDirectory() as tmp:
+                baseline_file = Path(tmp) / "baseline.json"
+                out_base = io.StringIO()
+                with redirect_stdout(out_base):
+                    code_base = main(["--url", f"{srv.base_url}/secure", "--format", "json"])
+                self.assertEqual(code_base, 0)
+                baseline_file.write_text(out_base.getvalue(), encoding="utf-8")
+
+                out_diff_json = io.StringIO()
+                with redirect_stdout(out_diff_json):
+                    code_diff = main(
+                        [
+                            "--url",
+                            f"{srv.base_url}/secure",
+                            "--diff",
+                            str(baseline_file),
+                            "--format",
+                            "json",
+                        ]
+                    )
+                self.assertEqual(code_diff, 0)
+                payload = json.loads(out_diff_json.getvalue())
+                self.assertEqual(payload["diff"]["summary"]["new"], 0)
+                self.assertEqual(payload["diff"]["summary"]["resolved"], 0)
+                self.assertGreater(payload["diff"]["summary"]["unchanged"], 0)
+
+                out_diff_md = io.StringIO()
+                with redirect_stdout(out_diff_md):
+                    code_md = main(
+                        [
+                            "--url",
+                            f"{srv.base_url}/leaky",
+                            "--diff",
+                            str(baseline_file),
+                            "--fail-on",
+                            "high",
+                            "--format",
+                            "md",
+                        ]
+                    )
+                self.assertEqual(code_md, 1)
+                self.assertIn("## Baseline Diff", out_diff_md.getvalue())
 
 
 if __name__ == "__main__":

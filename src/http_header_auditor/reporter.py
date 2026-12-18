@@ -114,5 +114,47 @@ def format_markdown(report: AuditReport) -> str:
                     f"| `/{_escape_md_cell(p.path)}` | `{p.method}` | {status_str} | {p.truncated} | {err_str} |"
                 )
 
+    if report.diff is not None:
+        diff_summary = report.diff["summary"]
+        lines.extend(
+            [
+                "",
+                "## Baseline Diff",
+                "",
+                f"- **Baseline:** `{_escape_md_code(str(report.diff['baseline_path']))}`",
+                f"- **Summary:** {diff_summary['new']} new, "
+                f"{diff_summary['resolved']} resolved, "
+                f"{diff_summary['unchanged']} unchanged",
+            ]
+        )
+        for td in report.diff["targets"]:
+            lines.extend(
+                [
+                    "",
+                    f"### Diff for `{_escape_md_code(str(td['target_url']))}`",
+                    "",
+                    f"- **New:** {len(td['new'])} | **Resolved:** {len(td['resolved'])} | **Unchanged:** {len(td['unchanged'])}",
+                ]
+            )
+            rows: list[tuple[str, dict[str, str]]] = (
+                [("New", item) for item in td["new"]]
+                + [("Resolved", item) for item in td["resolved"]]
+                + [("Unchanged", item) for item in td["unchanged"]]
+            )
+            if rows:
+                lines.extend(
+                    [
+                        "",
+                        "| Change | Severity | Check | Title |",
+                        "|---|---|---|---|",
+                    ]
+                )
+                for change_label, item in rows:
+                    safe_check = _escape_md_code(item["check_id"]).replace("|", "\\|")
+                    lines.append(
+                        f"| {change_label} | {_escape_md_cell(item['severity'])} | "
+                        f"`{safe_check}` | {_escape_md_cell(item['title'])} |"
+                    )
+
     lines.append("")
     return "\n".join(lines)

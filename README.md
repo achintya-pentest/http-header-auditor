@@ -93,3 +93,11 @@ C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest disc
 - **CI & SSRF Flags:**
   - `--fail-on {high,medium,low}`: exits `1` when any finding meets/exceeds the threshold (`0` otherwise; `2` on invalid CLI args). Note (`SEC-08`): non-TLS target errors (`status="error"`, e.g. connection/timeout failures with 0 findings) do not trigger `--fail-on`.
   - `--no-private-ips`: opt-in SSRF guard blocking loopback, private, link-local, multicast, reserved, and unspecified IPs (including IPv4-mapped IPv6) on initial targets, redirect hops, and passive probes, with validated-IP socket pinning (`SEC-05`).
+
+### v1.2.0 Additions
+
+- **Batch Concurrency & Rate Limiting:**
+  - `--workers N`: runs batch `--file` targets concurrently via `concurrent.futures.ThreadPoolExecutor` (`1 <= N <= 64`, default `1`) while preserving deterministic input URL ordering.
+  - `--delay SECONDS`: spaces target request starts using a thread-safe monotonic rate limiter (`>= 0`, finite, default `0.0`). Note (`SEC-12`): `--delay` spaces target start times rather than intra-target redirect hops or passive path probes.
+- **Baseline Diffing:**
+  - `--diff BASELINE_JSON`: compares current findings against a previous `--format json` report (10 MiB max size) using multiset matching on `(check_id, title, severity)` per `target_url`, outputting `new`, `resolved`, and `unchanged` findings in both `--format md` and `--format json`.

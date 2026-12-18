@@ -71,7 +71,11 @@ class AuditReport:
     generated_at: str
     summary: dict[str, Any]
     targets: list[TargetReport]
+    diff: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert report dataclass tree to plain JSON-serializable dict."""
-        return asdict(self)
+        data = asdict(self)
+        if data.get("diff") is None:
+            data.pop("diff", None)
+        return data

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import math
 import sys
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -19,6 +22,7 @@ from http_header_auditor.analyzers import (
     analyze_tls_and_redirects,
 )
 from http_header_auditor.client import fetch_passive_path, fetch_target, validate_http_url
+from http_header_auditor.diff import compute_diff, load_baseline_report
 from http_header_auditor.models import AuditReport, SEVERITY_ORDER, TargetReport
 from http_header_auditor.reporter import format_json, format_markdown
 
@@ -27,6 +31,27 @@ _THRESHOLD_SEVERITIES: dict[str, set[str]] = {
     "medium": {"High", "Medium"},
     "low": {"High", "Medium", "Low"},
 }
+MAX_WORKERS = 64
+
+
+class _RateLimiter:
+    """Thread-safe start-slot rate limiter using monotonic clock."""
+
+    def __init__(self, delay: float) -> None:
+        self._delay = delay
+        self._lock = threading.Lock()
+        self._next_allowed = 0.0
+
+    def acquire(self) -> None:
+        if self._delay <= 0.0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_allowed)
+            self._next_allowed = slot + self._delay
+        sleep_for = slot - now
+        if sleep_for > 0.0:
+            time.sleep(sleep_for)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -71,6 +96,23 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-private-ips",
         action="store_true",
         help="Block loopback, private, link-local, multicast, reserved, and unspecified IPs.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of concurrent worker threads for batch audits (default: 1).",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        help="Optional delay in seconds between target request starts (default: 0.0).",
+    )
+    parser.add_argument(
+        "--diff",
+        default=None,
+        help="Path to a baseline --format json report to diff against.",
     )
     return parser
 
@@ -171,17 +213,28 @@ def run_audit(
     timeout: float = 5.0,
     max_redirects: int = 5,
     block_private_ips: bool = False,
+    workers: int = 1,
+    delay: float = 0.0,
 ) -> AuditReport:
-    """Run audit across all target URLs and build summary counts."""
-    targets = [
-        audit_single_target(
-            u,
+    """Run audit across all target URLs with optional concurrency and rate limiting."""
+    limiter = _RateLimiter(delay)
+
+    def _run_one(url: str) -> TargetReport:
+        limiter.acquire()
+        return audit_single_target(
+            url,
             timeout=timeout,
             max_redirects=max_redirects,
             block_private_ips=block_private_ips,
         )
-        for u in urls
-    ]
+
+    if workers > 1 and len(urls) > 1:
+        max_workers = min(workers, len(urls))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            targets = list(executor.map(_run_one, urls))
+    else:
+        targets = [_run_one(u) for u in urls]
+
     by_severity = {sev: 0 for sev in SEVERITY_ORDER}
     for t in targets:
         for f in t.findings:
@@ -226,6 +279,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.max_redirects < 0:
         print("Error: --max-redirects must be 0 or greater.", file=sys.stderr)
         return 2
+    if args.workers < 1 or args.workers > MAX_WORKERS:
+        print(
+            f"Error: --workers must be between 1 and {MAX_WORKERS}.",
+            file=sys.stderr,
+        )
+        return 2
+    if not math.isfinite(args.delay) or args.delay < 0:
+        print("Error: --delay must be a finite number 0 or greater.", file=sys.stderr)
+        return 2
+
+    baseline_data = None
+    if args.diff is not None:
+        try:
+            baseline_data = load_baseline_report(args.diff)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
 
     try:
         if args.url is not None:
@@ -241,7 +311,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         timeout=args.timeout,
         max_redirects=args.max_redirects,
         block_private_ips=args.no_private_ips,
+        workers=args.workers,
+        delay=args.delay,
     )
+    if baseline_data is not None and args.diff is not None:
+        report.diff = compute_diff(baseline_data, report, args.diff)
+
     rendered = (
         format_json(report) if args.format == "json" else format_markdown(report)
     )

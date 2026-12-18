@@ -93,3 +93,34 @@
 ### Manual Steps / Approvals Required
 
 - **User sign-off required** before creating the local v1.1.0 Git commit and tag (no auto-commit/push performed).
+
+---
+
+## v1.2.0 Release Readiness (2026-12-18)
+
+- **Product/build version:** `http-header-auditor` v1.2.0
+- **Recommendation:** `ready`
+
+### v1.2.0 Delivered Scope
+
+- **Batch concurrency (`--workers N`):** `concurrent.futures.ThreadPoolExecutor` (`1 <= N <= 64`, default `1`) using `executor.map()` for deterministic input target ordering.
+- **Rate limiting (`--delay SECONDS`):** Thread-safe `_RateLimiter` (`threading.Lock` + `time.monotonic()`, sleeping outside the lock) spacing target starts (`>= 0`, finite, default `0.0`).
+- **Baseline diffing (`--diff BASELINE_JSON`):** `diff.py` (`load_baseline_report` with 10 MiB size cap + `RecursionError` guard, `compute_diff` using `collections.Counter` multiset matching on `(check_id, title, severity)` per `target_url`), rendered in both `--format md` and `--format json`.
+
+### v1.2.0 Requirements-to-Evidence Matrix
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| `REQ-16` (`AC-13`: Batch concurrency `--workers`) | Met | `cli.py` (`MAX_WORKERS = 64`, `ThreadPoolExecutor`, `executor.map`); verified by `test_workers_preserve_deterministic_order_and_delay_rate_limits` and `test_invalid_workers_delay_and_diff_return_exit_code_2`. |
+| `REQ-17` (`AC-14`: Rate limiting `--delay`) | Met | `cli.py` (`_RateLimiter`, `math.isfinite`); verified by `test_workers_preserve_deterministic_order_and_delay_rate_limits` and `test_invalid_workers_delay_and_diff_return_exit_code_2`. |
+| `REQ-18` (`AC-15`: Baseline diffing `--diff`) | Met | `diff.py` (`load_baseline_report`, `compute_diff`), `reporter.py`, `models.py`; verified by `test_diff_end_to_end_md_and_json_with_fail_on`, `test_compute_diff_preserves_duplicate_identical_findings_via_multiset`, `test_load_baseline_rejects_missing_and_malformed_json`, `test_baseline_rejects_oversized_and_deeply_nested_json`, `test_diff_markdown_escapes_pipe_in_check_id`. |
+
+### v1.2.0 Build, Test & Security Summary
+
+- **QA subagent pass (`execution_mode: subagent (fa5eb898-1f89-4ba2-8ecd-141c72fd7e4e)`):** `32/32` passed (`7.221s`).
+- **Security subagent pass (`execution_mode: subagent (9c1b33b8-31b1-4331-904b-7204cf1e18d7)`):** 0 High, 0 Medium, 2 Low (`SEC-09`, `SEC-10`), 2 Info (`SEC-11`, `SEC-12`).
+- **Post-hardening regression (`execution_mode: sequential`):** `Ran 34 tests in 7.194s — OK` (`34/34` passed, 0 failed, 0 skipped). `SEC-09`, `SEC-10`, and `SEC-11` are **Verified / Mitigated**; `SEC-12` is **Accepted / Documented** in `SECURITY-REPORT.md` and `README.md`.
+
+### Manual Steps / Approvals Required
+
+- **User sign-off required** before creating the local v1.2.0 Git commit and tag (no auto-commit/push performed).

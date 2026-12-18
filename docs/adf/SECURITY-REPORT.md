@@ -93,3 +93,45 @@ The v1.1.0 additions preserve the project's stdlib-only supply chain (`pyproject
 - Dynamic fuzzing of CSP/HSTS/certificate/Markdown inputs was not performed beyond the 25 `unittest` cases.
 
 This report is not a guarantee that the application is vulnerability-free.
+
+---
+
+## v1.2.0 Security Review
+
+- Project/build version: `http-header-auditor` v1.2.0
+- Date: 2026-12-18
+- Review scope: Independent security review of v1.2.0 additions across `src/http_header_auditor/` (`__init__.py`, `__main__.py`, `models.py`, `client.py`, `analyzers.py`, `diff.py`, `reporter.py`, `cli.py`) and `pyproject.toml`, cross-checked against `docs/adf/REQUIREMENTS.md` (Section 7) and `docs/adf/ARCHITECTURE.md` (Section 8).
+- Reviewer/pass: Independent Security Auditor (`adf-security-review`)
+- Execution mode: `execution_mode: subagent (9c1b33b8-31b1-4331-904b-7204cf1e18d7)`
+
+### Summary
+
+The v1.2.0 additions (`--workers`, `--delay`, `--diff`) maintain the project's stdlib-only supply chain (`pyproject.toml` `dependencies = []`), deterministic target ordering, and existing SSRF/TLS/redaction controls:
+- **Batch concurrency & thread-safety (`cli.py`, `client.py`, `analyzers.py`):** `run_audit()` uses `concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(urls)))` with `executor.map()` to preserve input URL order. `audit_single_target()`, `fetch_target()`, `fetch_passive_path()`, and `analyzers.py` functions use no shared mutable global state. However, `--workers` has no upper bound beyond `len(urls)` (`SEC-09`, Low).
+- **Rate limiting (`cli.py`):** `_RateLimiter` uses `threading.Lock` and `time.monotonic()` to reserve non-overlapping start slots and releases the lock before `time.sleep()`. `main()` validates `math.isfinite(args.delay)` and `args.delay >= 0`, returning exit `2` on negative, `nan`, or `inf` values. Rate limiting applies per target start rather than per individual HTTP request (`SEC-12`, Info).
+- **Baseline diffing & output escaping (`diff.py`, `reporter.py`):** `load_baseline_report()` validates JSON structure and required string keys (`target_url`, `check_id`, `title`, `severity`) before running the audit (exit `2` on missing/malformed files), and `compute_diff()` uses `collections.Counter` multiset arithmetic. Two minor hardening gaps were found: `| ` in `check_id` is not escaped in the Markdown diff table (`SEC-10`, Low), and `load_baseline_report()` has no file-size cap and does not catch `RecursionError` on deeply nested JSON (`SEC-11`, Info).
+- **Supply chain (`pyproject.toml`):** `dependencies = []`; all imports across `src/http_header_auditor/` remain 100% Python standard library.
+
+### v1.2.0 Findings
+
+| ID | Severity | Component | Evidence | Impact | Recommended remediation | Verification status |
+|---|---|---|---|---|---|---|
+| `SEC-09` | Low | `src/http_header_auditor/cli.py` (`MAX_WORKERS`, `main`, `run_audit`) | `main()` previously only rejected `args.workers < 1`. | Very large `--workers` could spawn excessive OS threads. | Enforce `MAX_WORKERS = 64` in `cli.py` and return exit `2` if exceeded. | Verified / Mitigated (`execution_mode: sequential`, `test_invalid_workers_delay_and_diff_return_exit_code_2`) |
+| `SEC-10` | Low | `src/http_header_auditor/reporter.py` (`format_markdown`, line 155) | Diff table `check_id` cell previously did not escape `\|`. | Crafted baseline JSON with `\|` in `check_id` could corrupt Markdown table columns. | Escape `\|` alongside `_escape_md_code()` in the diff table `check_id` cell. | Verified / Mitigated (`execution_mode: sequential`, `test_diff_markdown_escapes_pipe_in_check_id`) |
+| `SEC-11` | Info | `src/http_header_auditor/diff.py` (`MAX_BASELINE_BYTES`, `load_baseline_report`) | `load_baseline_report()` previously had no file-size cap and did not catch `RecursionError`. | Oversized or deeply nested baseline JSON could cause high memory usage or unhandled `RecursionError`. | Enforce 10 MiB (`MAX_BASELINE_BYTES`) size cap and catch `RecursionError` -> `ValueError` (exit `2`). | Verified / Mitigated (`execution_mode: sequential`, `test_baseline_rejects_oversized_and_deeply_nested_json`) |
+| `SEC-12` | Info | `src/http_header_auditor/cli.py` (`_RateLimiter`, `run_audit`) | `limiter.acquire()` is called once per target start, not per intra-target redirect hop or passive probe. | Matches `REQ-17`; documented for user clarity. | Document per-target-start rate-limit semantics in `SECURITY-REPORT.md` and `README.md`. | Accepted / Documented (`REQ-17`) |
+
+### v1.2.0 Checks Performed
+
+- **Static code inspection:** Reviewed all files in `src/http_header_auditor/` (`__init__.py`, `__main__.py`, `models.py`, `client.py`, `analyzers.py`, `diff.py`, `reporter.py`, `cli.py`) and `pyproject.toml`. Verified `dependencies = []` and 100% Python standard-library imports.
+- **Concurrency & validation review:** Inspected `_RateLimiter`, `run_audit()`, and `main()` in `cli.py` for lock ordering, monotonic clock usage, `math.isfinite(args.delay)` / `args.delay < 0`, `args.workers < 1`, and thread-safety of `client.py` / `analyzers.py`.
+- **Diff & output review:** Inspected `load_baseline_report()` and `compute_diff()` in `diff.py`, plus `format_json()` and `format_markdown()` in `reporter.py`.
+- **Offline test suite execution (read-only):** Ran `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -v` with `PYTHONPATH=src`: **32 tests ran in 7.197s, all 32 passed (`OK`)**.
+
+### Limitations
+
+- No live external network targets were scanned (offline local-only scope).
+- No third-party static analysis or dependency scanners (e.g., `bandit`, `pip-audit`) were installed or executed.
+- Dynamic fuzzing of `--diff` JSON inputs, high-concurrency stress tests (`--workers` > 100), and Markdown rendering across external viewers were not performed beyond the 32 `unittest` cases.
+
+This report is not a guarantee that the application is vulnerability-free.

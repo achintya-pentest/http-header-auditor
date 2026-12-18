@@ -77,3 +77,25 @@
 | `AC-10` | `REQ-13` | `Server` with version, `X-Powered-By`, `X-AspNet-Version`, and detailed `Via` are flagged as `Info`/`Low`. | `unittest` + local `http.server` |
 | `AC-11` | `REQ-14` | `--fail-on high\|medium\|low` exits `1` when threshold is met/exceeded and `0` otherwise; omitted flag keeps `0`. | `unittest` |
 | `AC-12` | `REQ-15` | `--no-private-ips` blocks `127.0.0.1`/`localhost`/private/link-local IPs on initial URL and redirect hops; default allows them. | `unittest` + local `http.server` |
+
+---
+
+## 7. v1.2.0 Feature Requirements (Status: approved)
+
+- `REQ-16`: **Batch Concurrency (`--workers N`)** — Support `--workers N` using `concurrent.futures.ThreadPoolExecutor` for batch `--file` runs, preserving deterministic input target ordering in reports. Validate `N >= 1` (exit `2` on invalid values); default `1`.
+- `REQ-17`: **Rate Limiting (`--delay SECONDS`)** — Support `--delay SECONDS` between target request starts, thread-safe when combined with `--workers > 1`. Validate `math.isfinite(delay)` and `delay >= 0` (exit `2` on `< 0`, `nan`, `inf`); default `0.0`.
+- `REQ-18`: **Baseline Diffing (`--diff BASELINE_JSON`)** — Compare the completed audit against a prior `--format json` report and output `new`, `resolved`, and `unchanged` findings per target (and summary totals) in both `--format md` and `--format json`. Validate missing, unreadable, or malformed baseline JSON with exit `2`.
+
+### v1.2.0 Exclusions (Out of Scope)
+- HTML or SARIF exports.
+- `OPTIONS` / `TRACE` method checks.
+- Active exploitation.
+- External APIs or third-party dependencies.
+
+### v1.2.0 Acceptance Criteria
+
+| AC ID | Requirement | Observable / Testable Criterion | Verification Method |
+|---|---|---|---|
+| `AC-13` | `REQ-16` | `--workers 3` processes a batch file concurrently while preserving exact input URL ordering; `--workers 0` or `-1` exits `2`. | `unittest` + local `http.server` |
+| `AC-14` | `REQ-17` | `--delay 0.1` spaces target start times across workers; `--delay -1`, `nan`, or `inf` exits `2`. | `unittest` |
+| `AC-15` | `REQ-18` | `--diff baseline.json` accurately classifies `new`, `resolved`, and `unchanged` findings per target in `md` and `json`; missing/malformed JSON exits `2`. | `unittest` |

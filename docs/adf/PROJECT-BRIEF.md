@@ -133,3 +133,32 @@ Developers and security-conscious engineers need a lightweight, local-first CLI 
 | AC-10 | Info-disclosure headers | `Server` with version numbers, `X-Powered-By`, `X-AspNet-Version`, and detailed `Via` are flagged as `Info`/`Low` without false-triggering on bare `Server` names without versions. | Automated `unittest` + local `http.server` | not_started |
 | AC-11 | `--fail-on` CI exit code | `--fail-on high\|medium\|low` returns `1` when any finding meets/exceeds the threshold and `0` otherwise; omitted `--fail-on` keeps `0`; invalid args keep `2`. | Automated `unittest` | not_started |
 | AC-12 | `--no-private-ips` SSRF guard | `--no-private-ips` blocks loopback/private/link-local targets on both initial URL and redirect hops; default mode continues to allow local targets. | Automated `unittest` + local `http.server` | not_started |
+
+---
+
+## v1.2.0 Feature Cycle (Status: approved)
+
+- Date / version: 2026-12-18 / v1.2.0
+- Baseline: `v1.1.0` (`ebf0869`)
+- Status: approved
+
+### v1.2.0 Scope (Python standard-library-only)
+
+- **Batch concurrency (`--workers N`):** Use `concurrent.futures.ThreadPoolExecutor` for batch `--file` runs while preserving deterministic target ordering in reports. Validate `N >= 1` (exit `2` on invalid values). Default stays `1` (sequential, matching v1.1.0).
+- **Rate limiting (`--delay SECONDS`):** Add an optional delay between target request starts (validate finite and `>= 0`, exit `2` on invalid values including `nan`/`inf` and negative values). Default stays `0`.
+- **Baseline diffing (`--diff BASELINE_JSON`):** Compare a completed audit against a previous `--format json` report to highlight `new`, `resolved`, and `unchanged` findings per target in both `--format md` and `--format json`. Validate missing/invalid/malformed baseline JSON cleanly with exit `2`.
+
+### Explicit Exclusions for v1.2.0
+
+- No HTML or SARIF exports.
+- No `OPTIONS` / `TRACE` method checks.
+- No active exploitation.
+- No external APIs or third-party dependencies.
+
+### v1.2.0 Acceptance Criteria
+
+| ID | Requirement | Observable acceptance criterion | Verification method | Status |
+|---|---|---|---|---|
+| AC-13 | Batch concurrency (`--workers`) | `--workers N` (`N >= 1`) audits batch targets concurrently via `ThreadPoolExecutor`, preserves exact input target order in `md` and `json` output, and exits `2` for `N < 1`. | Automated `unittest` + local `http.server` | not_started |
+| AC-14 | Rate limiting (`--delay`) | `--delay SECONDS` spaces target starts by at least `SECONDS` in both sequential and concurrent runs (thread-safe), and exits `2` on `< 0`, `nan`, or `inf`. | Automated `unittest` | not_started |
+| AC-15 | Baseline diffing (`--diff`) | `--diff BASELINE_JSON` computes `new`, `resolved`, and `unchanged` findings per target (plus summary counts) in both `--format md` and `--format json`, and exits `2` on missing or malformed baseline JSON. | Automated `unittest` | not_started |
