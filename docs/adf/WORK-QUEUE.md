@@ -1,0 +1,15 @@
+# Work Queue
+
+| ID | Milestone | Task | Owner/role | Dependencies | Acceptance criteria | Status | Evidence/notes |
+|---|---|---|---|---|---|---|---|
+| WQ-01 | M1 — Intake & Architecture | Complete Intake (`PROJECT-BRIEF.md`, `REQUIREMENTS.md`, `ENVIRONMENT.md`, `WORK-QUEUE.md`) and obtain user approval | Coordinator / Intake | None | Intake docs created and approved at gate | complete | Approved by user 2026-12-18 |
+| WQ-02 | M1 — Intake & Architecture | Design architecture, CLI contract, finding schema, redirect/body guardrails, and threat model (`ARCHITECTURE.md`, `DECISION-LOG.md`, `RISK-REGISTER.md`) | Architect | WQ-01 | Architecture & threat model documented; ready for Architecture Gate approval | complete | Created 2026-12-18; awaiting Architecture Gate approval |
+| WQ-03 | M2 — Core Auditor & CLI | Implement `models.py` and `client.py` (URL/scheme validation, manual redirect loop with per-hop scheme check, timeout, max-redirects, TLS error capture, 64 KiB body cap) | Implementation | WQ-02 | `AC-03`, `AC-06` | complete | Implemented `models.py`, `client.py`, `__init__.py`, `__main__.py`, `pyproject.toml` |
+| WQ-04 | M2 — Core Auditor & CLI | Implement `analyzers.py` (7 security headers, `Set-Cookie` flags `HttpOnly`/`Secure`/`SameSite`, passive allowlist `robots.txt`, `.well-known/security.txt`, `.env`, `.git/HEAD` with redaction) | Implementation | WQ-03 | `AC-02`, `AC-04` | complete | Implemented `analyzers.py` |
+| WQ-05 | M2 — Core Auditor & CLI | Implement `reporter.py` (Markdown + JSON formatters with severity & remediation) and `cli.py` (`--url`, `--file`, `--format`, `--timeout`, `--max-redirects`, `--output`, exit codes 0/2) | Implementation | WQ-04 | `AC-01`, `AC-05`, `AC-06` | complete | Implemented `reporter.py`, `cli.py` |
+| WQ-06 | M3 — Testing & Verification | Build offline `unittest` suite using local `http.server` fixture (`server_fixture.py`, `test_client.py`, `test_analyzers.py`, `test_cli.py`) | Implementation / QA | WQ-05 | `AC-01`..`AC-07` | complete | 16/16 offline `unittest` cases passed via Python 3.14.10 |
+| WQ-07 | M3 — Testing & Verification | Run independent QA pass (`adf-qa-debugging`) via `invoke_subagent` and record `docs/adf/TEST-REPORT.md` | QA Subagent | WQ-06 | `AC-01`..`AC-07`; `execution_mode: subagent (<id>)` logged | complete | `execution_mode: subagent (b353a918-22bb-43df-80d3-a4ccbda10a4b)`; 16/16 passed |
+| WQ-08 | M4 — Security & Release | Run independent Security review (`adf-security-review`) via `invoke_subagent` and record `docs/adf/SECURITY-REPORT.md` | Security Subagent | WQ-06 | Security checklist verified; `execution_mode: subagent (<id>)` logged | complete | `execution_mode: subagent (4c9dd2ca-1990-42a8-9f8e-86ceb37613b0)`; 0 High/Med, 2 Low, 2 Info |
+| WQ-09 | M4 — Security & Release | Complete release readiness check (`adf-release-readiness`), `docs/adf/RELEASE-REPORT.md`, and `README.md` usage docs | Release Manager | WQ-07, WQ-08 | All ACs mapped to evidence; handoff ready | complete | `RELEASE-REPORT.md` (`ready`) & `README.md` updated; 18/18 tests passed |
+
+Statuses: not_started / in_progress / complete / partial / blocked / failed.
