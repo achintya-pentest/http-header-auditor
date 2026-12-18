@@ -48,3 +48,16 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 *.egg-info/
+
+# Local ADF starter-pack boilerplate
+.agents/
+AGENTS.md
+START-HERE.md
+CHANGELOG.md
+templates/
+scripts/
+docs/ADF-TECHNICAL-SPECIFICATION.md
+docs/COMPATIBILITY-NOTES.md
+docs/LEGACY-TO-V0.2-MIGRATION.md
+docs/ROLE-MATRIX.md
+docs/reference/
