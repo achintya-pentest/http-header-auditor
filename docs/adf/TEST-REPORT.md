@@ -325,3 +325,123 @@ OK
   - `test_invalid_workers_delay_and_diff_return_exit_code_2` extended with `--workers 65` (`SEC-09`)
   - `test_diff_markdown_escapes_pipe_in_check_id` (`SEC-10`)
   - `test_baseline_rejects_oversized_and_deeply_nested_json` (`SEC-11`)
+
+---
+
+## v1.3.0 QA Verification (2026-12-18)
+
+- **Project/build version:** `http-header-auditor` v1.3.0
+- **Date:** 2026-12-18
+- **Environment:** Windows, Python `3.14.10` (`C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe`)
+- **Tester/pass:** Independent QA Engineer (`adf-qa-debugging` skill)
+- **Execution mode:** `execution_mode: subagent (4bc3d542-20e0-420e-849e-93782a6fa21e)`
+
+### Summary
+
+- **Passed:** 39 (plus 1 CLI `--help` smoke check)
+- **Failed:** 0
+- **Skipped:** 0
+- **Blocked:** 0
+
+### Commands and results
+
+| Check | Command/method | Result | Evidence/notes |
+|---|---|---|---|
+| Offline `unittest` suite | `C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest discover -s tests -t . -v` | Passed (exit code `0`) | `Ran 39 tests in 8.850s` — `OK` |
+| CLI `--help` check | `$env:PYTHONPATH = "src"; C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m http_header_auditor --help` | Passed (exit code `0`) | Displayed usage and all flags including `--format {md,json,html,sarif}` |
+
+### Verbatim `unittest` output
+
+```text
+test_cookie_flags_inspected_across_multiple_headers (tests.test_analyzers.AnalyzerTests.test_cookie_flags_inspected_across_multiple_headers) ... ok
+test_deeper_csp_hsts_and_credentialed_cors (tests.test_analyzers.AnalyzerTests.test_deeper_csp_hsts_and_credentialed_cors) ... ok
+test_duplicate_csp_directives_use_first_directive_wins (tests.test_analyzers.AnalyzerTests.test_duplicate_csp_directives_use_first_directive_wins) ... ok
+test_http_options_flags_trace_and_risky_methods_and_handles_405 (tests.test_analyzers.AnalyzerTests.test_http_options_flags_trace_and_risky_methods_and_handles_405) ... ok
+test_http_to_https_redirect_and_tls_error_observations (tests.test_analyzers.AnalyzerTests.test_http_to_https_redirect_and_tls_error_observations) ... ok
+test_info_disclosure_headers_and_bare_server_ignored (tests.test_analyzers.AnalyzerTests.test_info_disclosure_headers_and_bare_server_ignored) ... ok
+test_missing_headers_and_wildcard_cors_flagged (tests.test_analyzers.AnalyzerTests.test_missing_headers_and_wildcard_cors_flagged) ... ok
+test_passive_paths_redact_env_and_git_secrets (tests.test_analyzers.AnalyzerTests.test_passive_paths_redact_env_and_git_secrets) ... ok
+test_secure_headers_produce_info_findings_only (tests.test_analyzers.AnalyzerTests.test_secure_headers_produce_info_findings_only) ... ok
+test_tls_metadata_and_expiring_cert_warnings (tests.test_analyzers.AnalyzerTests.test_tls_metadata_and_expiring_cert_warnings) ... ok
+test_batch_file_markdown_output_ignores_comments_and_handles_unreachable (tests.test_cli.CliTests.test_batch_file_markdown_output_ignores_comments_and_handles_unreachable) ... ok
+test_diff_end_to_end_md_and_json_with_fail_on (tests.test_cli.CliTests.test_diff_end_to_end_md_and_json_with_fail_on) ... ok
+test_fail_on_threshold_exit_codes (tests.test_cli.CliTests.test_fail_on_threshold_exit_codes) ... ok
+test_html_format_self_contained_csp_and_xss_escaping (tests.test_cli.CliTests.test_html_format_self_contained_csp_and_xss_escaping) ... ok
+test_invalid_single_url_and_missing_file_return_exit_code_2 (tests.test_cli.CliTests.test_invalid_single_url_and_missing_file_return_exit_code_2) ... ok
+test_invalid_workers_delay_and_diff_return_exit_code_2 (tests.test_cli.CliTests.test_invalid_workers_delay_and_diff_return_exit_code_2) ... ok
+test_markdown_escapes_backticks_and_angle_brackets (tests.test_cli.CliTests.test_markdown_escapes_backticks_and_angle_brackets) ... ok
+test_no_private_ips_cli_blocks_local_server (tests.test_cli.CliTests.test_no_private_ips_cli_blocks_local_server) ... ok
+test_non_finite_timeout_and_userinfo_url_return_exit_code_2 (tests.test_cli.CliTests.test_non_finite_timeout_and_userinfo_url_return_exit_code_2) ... ok
+test_options_probe_handles_405_cleanly_in_cli (tests.test_cli.CliTests.test_options_probe_handles_405_cleanly_in_cli) ... ok
+test_sarif_format_schema_severity_mapping_and_empty_findings (tests.test_cli.CliTests.test_sarif_format_schema_severity_mapping_and_empty_findings) ... ok
+test_single_url_json_output_and_redaction (tests.test_cli.CliTests.test_single_url_json_output_and_redaction) ... ok
+test_workers_preserve_deterministic_order_and_delay_rate_limits (tests.test_cli.CliTests.test_workers_preserve_deterministic_order_and_delay_rate_limits) ... ok
+test_fetch_http_options_respects_no_private_ips_and_handles_405 (tests.test_client.ClientTests.test_fetch_http_options_respects_no_private_ips_and_handles_405) ... ok
+test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops (tests.test_client.ClientTests.test_no_private_ips_blocks_loopback_mapped_ipv6_and_redirect_hops) ... ok
+test_no_private_ips_pins_validated_ip_and_preserves_host_header (tests.test_client.ClientTests.test_no_private_ips_pins_validated_ip_and_preserves_host_header) ... ok
+test_passive_path_body_cap_truncates_large_payload (tests.test_client.ClientTests.test_passive_path_body_cap_truncates_large_payload) ... ok
+test_redirect_loop_stops_at_max_redirects (tests.test_client.ClientTests.test_redirect_loop_stops_at_max_redirects) ... ok
+test_redirect_to_file_scheme_is_blocked (tests.test_client.ClientTests.test_redirect_to_file_scheme_is_blocked) ... ok
+test_redirect_to_valid_path_is_followed (tests.test_client.ClientTests.test_redirect_to_valid_path_is_followed) ... ok
+test_rich_tls_details_extracted_from_ssl_socket (tests.test_client.ClientTests.test_rich_tls_details_extracted_from_ssl_socket) ... ok
+test_timeout_handled_cleanly (tests.test_client.ClientTests.test_timeout_handled_cleanly) ... ----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 62492)
+ok
+test_tls_certificate_error_captured_without_crashing (tests.test_client.ClientTests.test_tls_certificate_error_captured_without_crashing) ... ok
+test_validate_http_url_accepts_http_and_https (tests.test_client.ClientTests.test_validate_http_url_accepts_http_and_https) ... ok
+test_validate_http_url_rejects_non_http_schemes (tests.test_client.ClientTests.test_validate_http_url_rejects_non_http_schemes) ... ok
+test_baseline_rejects_oversized_and_deeply_nested_json (tests.test_diff.DiffTests.test_baseline_rejects_oversized_and_deeply_nested_json) ... Traceback (most recent call last):
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 500, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\http\server.py", line 488, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "C:\Users\hpo\Downloads\ADF_v0.2_Starter_Pack\http-header-auditor\tests\server_fixture.py", line 42, in do_GET
+    self._route()
+    ~~~~~~~~~~~^^
+  File "C:\Users\hpo\Downloads\ADF_v0.2_Starter_Pack\http-header-auditor\tests\server_fixture.py", line 103, in _route
+    self._send(200, b"slow")
+    ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Users\hpo\Downloads\ADF_v0.2_Starter_Pack\http-header-auditor\tests\server_fixture.py", line 36, in _send
+    self.wfile.write(body)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\hpo\AppData\Local\Programs\Python\Python314\Lib\socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionAbortedError: [WinError 10053] An established connection was aborted by the software in your host machine
+----------------------------------------
+ok
+test_compute_diff_preserves_duplicate_identical_findings_via_multiset (tests.test_diff.DiffTests.test_compute_diff_preserves_duplicate_identical_findings_via_multiset) ... ok
+test_diff_markdown_escapes_pipe_in_check_id (tests.test_diff.DiffTests.test_diff_markdown_escapes_pipe_in_check_id) ... ok
+test_load_baseline_rejects_missing_and_malformed_json (tests.test_diff.DiffTests.test_load_baseline_rejects_missing_and_malformed_json) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 8.850s
+
+OK
+```
+
+### v1.3.0 Acceptance criteria coverage (`AC-16`..`AC-18`)
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| `AC-16` (`REQ-19`) | Pass | `test_html_format_self_contained_csp_and_xss_escaping` and `format_html` inspection confirm self-contained HTML5 output with inline `<style>`, strict CSP `<meta>` (`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';`), zero `<script>`/external assets, and `html.escape(..., quote=True)` escaping across target URLs, TLS SANs, findings, and diff tables. |
+| `AC-17` (`REQ-20`) | Pass | `test_sarif_format_schema_severity_mapping_and_empty_findings` verifies valid SARIF `2.1.0` JSON (`rules` deduplication, `results`, `High`->`error`, `Medium`->`warning`, `Low`/`Info`->`note`, and `locations` URI) both for empty error reports and live `/leaky` CLI runs. |
+| `AC-18` (`REQ-21`) | Pass | `test_http_options_flags_trace_and_risky_methods_and_handles_405`, `test_fetch_http_options_respects_no_private_ips_and_handles_405`, and `test_options_probe_handles_405_cleanly_in_cli` verify read-only `OPTIONS` probing flags `TRACE` (`Medium`, `HDR-METHODS-TRACE`) and `PUT`/`DELETE` (`Low`, `HDR-METHODS-RISKY`), handles `405` cleanly (`HDR-METHODS`), enforces `--no-private-ips`, and never sends `PUT`/`DELETE`/`TRACE`. |
+
+### Defects and limitations observed
+
+- **Defects found:** None.
+- **Limitations / untested areas:**
+  - `test_html_format_self_contained_csp_and_xss_escaping` invokes `format_html(report)` directly rather than running `main(["--url", ..., "--format", "html"])` end-to-end; CLI `--format html` wiring is verified via `cli.py` inspection (`_FORMATTERS["html"] = format_html`) and `--help` output (`--format {md,json,html,sarif}`).
+  - During `test_timeout_handled_cleanly`, the local `ThreadingHTTPServer` thread logs a `ConnectionAbortedError: [WinError 10053]` traceback to stderr when the client closes the timed-out socket before `/slow` finishes sleeping; the client handles the timeout cleanly and all 39 tests pass.

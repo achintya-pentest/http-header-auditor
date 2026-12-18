@@ -201,3 +201,49 @@ python -m http_header_auditor (--url URL | --file PATH) [--format {md,json}] [--
 - Test `--workers 3` against local `ThreadingHTTPServer` with multiple targets (including an intentionally slow route `/slow-ok` or mixed routes) to verify concurrent execution completes and output `targets` preserve exact input order.
 - Test `--delay 0.05` with `--workers 2` to verify elapsed time respects spacing, and test `--workers 0`, `--delay -1`, `--delay nan`, `--delay inf` return exit `2`.
 - Test `--diff` end-to-end (new, resolved, unchanged findings in both `json` and `md`) and invalid/missing/malformed baseline JSON returning exit `2`.
+
+---
+
+## 9. v1.3.0 Architecture Additions (Status: approved)
+
+### CLI Contract Additions (`cli.py`)
+```text
+python -m http_header_auditor (--url URL | --file PATH) [--format {md,json,html,sarif}] [--timeout SECONDS] [--max-redirects N] [--output PATH] [--fail-on {high,medium,low}] [--no-private-ips] [--workers N] [--delay SECONDS] [--diff BASELINE_JSON]
+```
+- `--format`: Expanded to `("md", "json", "html", "sarif")`, keeping `"md"` as the default and `"json"` unchanged.
+
+### HTML Escaping & Safe-Rendering Design (`reporter.py`)
+- **Strict escaping:** Every dynamic string interpolated into HTML (`target_url`, `final_url`, `error`, `redirects`, `tls_info` including `protocol`/`cipher`/`issuer`/`not_after`/`sans`, `findings` `check_id`/`title`/`severity`/`evidence`/`remediation`, `passive_paths`, and `diff` entries) is escaped via `_escape_html(text) -> html.escape(str(text), quote=True)` (escaping `&`, `<`, `>`, `"`, `'`).
+- **Self-contained & script-free:** `format_html(report)` emits a single HTML5 document with inline `<style>` only—zero `<script>` tags, zero external stylesheets/fonts/images/CDNs.
+- **CSP `<meta>` header:** `<head>` includes:
+  ```html
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';">
+  ```
+  blocking any script execution, external loads, base-URI hijacking, or form submissions even if opened locally via `file://`.
+
+### SARIF 2.1.0 Schema Structure & Severity Mapping (`reporter.py`)
+- `format_sarif(report)` emits valid SARIF v2.1.0 JSON (`"$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json"`, `"version": "2.1.0"`).
+- `runs[0].tool.driver`:
+  - `name`: `"http-header-auditor"`
+  - `version`: `__version__`
+  - `rules`: Deduplicated list of rule objects keyed by `check_id`, each containing `id`, `name`, `shortDescription.text`, and `defaultConfiguration.level`.
+- `runs[0].results`: One entry per finding across all targets:
+  - `ruleId`: `finding.check_id`
+  - `level`: `"error"` for `High`, `"warning"` for `Medium`, `"note"` for `Low` and `Info`.
+  - `message.text`: `f"{finding.title} | Evidence: {finding.evidence} | Remediation: {finding.remediation}"`
+  - `locations`: `[{"physicalLocation": {"artifactLocation": {"uri": target.final_url or target.target_url}}}]`
+  - `properties`: `{"severity": finding.severity, "target_url": target.target_url}`
+
+### Safe `OPTIONS` Handling under `--no-private-ips`, `--delay`, and `--workers` (`client.py` + `analyzers.py`)
+- **Client (`fetch_http_options` in `client.py`):** Sends a single read-only `OPTIONS` request to `fetch.final_url` using the exact same `validate_http_url`, `_ensure_public_host` + IP pinning (`SEC-05` when `block_private_ips=True`), `MAX_BODY_BYTES` bounded drain, and `SSLError`/`TimeoutError`/`OSError` error capture as `fetch_passive_path`. Never sends `PUT`, `DELETE`, or `TRACE`.
+- **Concurrency & Rate Limiting:** Executed inside `audit_single_target()` after the main `GET` and passive path probes, so it is completely thread-safe under `--workers` (no shared mutable state) and falls under the target's `_RateLimiter` slot under `--delay` (consistent with `SEC-12` per-target-start rate limiting).
+- **Analyzer (`analyze_http_options` in `analyzers.py`):** Parses the `Allow` response header (comma-separated, uppercased, stripped):
+  - `TRACE` present -> `Medium` (`HDR-METHODS-TRACE`).
+  - `PUT` or `DELETE` present -> `Low` (`HDR-METHODS-RISKY`).
+  - Otherwise (safe methods or `Allow` absent / `405` / probe error) -> `Info` (`HDR-METHODS`).
+
+### Offline `unittest` Strategy for v1.3.0
+- Extend `tests/server_fixture.py` with `do_OPTIONS()` returning `Allow: GET, HEAD, OPTIONS, TRACE, PUT, DELETE` on `/leaky` and `Allow: GET, HEAD, OPTIONS` on `/secure`.
+- Test `--format html` for CSP `<meta>`, inline CSS, zero `<script>`/`http://` external assets, diff rendering, and `html.escape(..., quote=True)` on XSS payloads in headers/SANs/URLs.
+- Test `--format sarif` for SARIF 2.1.0 schema structure, `rules` deduplication, `level` mapping (`error`/`warning`/`note`), and `locations`.
+- Test `OPTIONS` check for `TRACE` (`Medium`), `PUT`/`DELETE` (`Low`), `--no-private-ips` blocking, and verifying no `PUT`/`DELETE`/`TRACE` requests are sent.

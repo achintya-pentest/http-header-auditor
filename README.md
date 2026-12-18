@@ -101,3 +101,9 @@ C:\Users\hpo\AppData\Local\Programs\Python\Python314\python.exe -m unittest disc
   - `--delay SECONDS`: spaces target request starts using a thread-safe monotonic rate limiter (`>= 0`, finite, default `0.0`). Note (`SEC-12`): `--delay` spaces target start times rather than intra-target redirect hops or passive path probes.
 - **Baseline Diffing:**
   - `--diff BASELINE_JSON`: compares current findings against a previous `--format json` report (10 MiB max size) using multiset matching on `(check_id, title, severity)` per `target_url`, outputting `new`, `resolved`, and `unchanged` findings in both `--format md` and `--format json`.
+
+### v1.3.0 Additions
+
+- **Single-File HTML Export (`--format html`):** Produces a self-contained HTML5 report with inline CSS, zero `<script>` tags or external assets, a strict `<meta http-equiv="Content-Security-Policy">` header, and `html.escape(..., quote=True)` escaping across all dynamic fields (including `--diff`).
+- **SARIF v2.1.0 Export (`--format sarif`):** Outputs valid SARIF 2.1.0 JSON for CI / GitHub Code Scanning (`High` → `error`, `Medium` → `warning`, `Low`/`Info` → `note`). Note (`SEC-13`): `tool.driver.rules` takes metadata from the first-seen finding per `check_id`, while each `result` retains its individual `level`.
+- **Passive `OPTIONS` Method Check:** Sends a read-only `OPTIONS` request to `final_url` using existing client guardrails (`timeout`, `--no-private-ips` IP pinning, `405`/`501` safe handling) and inspects the `Allow` header (`TRACE` → `Medium`, `PUT`/`DELETE` → `Low`). Note (`SEC-14`): probes `final_url` once without following redirects.

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from http_header_auditor.client import (
     MAX_BODY_BYTES,
     _ensure_public_host,
+    fetch_http_options,
     fetch_passive_path,
     fetch_target,
     validate_http_url,
@@ -148,6 +149,18 @@ class ClientTests(unittest.TestCase):
             self.assertIn("Test CA", res.tls_details["issuer"])
             self.assertEqual(res.tls_details["sans"], ["example.local", "*.example.local"])
             self.assertGreater(res.tls_details["days_remaining"], 30)
+
+    def test_fetch_http_options_respects_no_private_ips_and_handles_405(self) -> None:
+        with LocalTestServer() as srv:
+            res_405 = fetch_http_options(f"{srv.base_url}/method-405", timeout=2.0)
+            self.assertIsNone(res_405.error)
+            self.assertEqual(res_405.status_code, 405)
+
+            res_blocked = fetch_http_options(
+                f"{srv.base_url}/leaky", timeout=2.0, block_private_ips=True
+            )
+            self.assertIsNotNone(res_blocked.error)
+            self.assertIn("Blocked non-public IP address", res_blocked.error or "")
 
 
 if __name__ == "__main__":

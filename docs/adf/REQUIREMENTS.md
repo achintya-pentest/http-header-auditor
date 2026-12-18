@@ -99,3 +99,25 @@
 | `AC-13` | `REQ-16` | `--workers 3` processes a batch file concurrently while preserving exact input URL ordering; `--workers 0` or `-1` exits `2`. | `unittest` + local `http.server` |
 | `AC-14` | `REQ-17` | `--delay 0.1` spaces target start times across workers; `--delay -1`, `nan`, or `inf` exits `2`. | `unittest` |
 | `AC-15` | `REQ-18` | `--diff baseline.json` accurately classifies `new`, `resolved`, and `unchanged` findings per target in `md` and `json`; missing/malformed JSON exits `2`. | `unittest` |
+
+---
+
+## 8. v1.3.0 Feature Requirements (Status: approved)
+
+- `REQ-19`: **Single-File HTML Export (`--format html`)** — Support `--format html` producing a self-contained HTML5 report with inline CSS, strict CSP `<meta>`, no external assets/JS, and `html.escape(..., quote=True)` escaping on all untrusted/dynamic fields, including `--diff` when present.
+- `REQ-20`: **SARIF v2.1.0 Export (`--format sarif`)** — Support `--format sarif` producing valid SARIF 2.1.0 JSON with `rules` and `results`, mapping `High` -> `error`, `Medium` -> `warning`, and `Low`/`Info` -> `note`, while preserving `--format md` (default) and `--format json`.
+- `REQ-21`: **Passive `OPTIONS` Method Check** — Perform a read-only `OPTIONS` request on the target URL using existing client guardrails (`timeout`, `--no-private-ips` IP pinning) to inspect the `Allow` header, flagging `TRACE` as `Medium` and `PUT`/`DELETE` as `Low`.
+
+### v1.3.0 Exclusions (Out of Scope)
+- Active `PUT`, `DELETE`, or `TRACE` execution payloads.
+- Brute-forcing or fuzzing.
+- External APIs or third-party dependencies.
+- Web server or UI dashboard.
+
+### v1.3.0 Acceptance Criteria
+
+| AC ID | Requirement | Observable / Testable Criterion | Verification Method |
+|---|---|---|---|
+| `AC-16` | `REQ-19` | `--format html` outputs self-contained HTML with CSP `<meta>`, inline CSS, and escaped `<script>`/`"`/`'` payloads across headers, findings, TLS SANs, and diff tables. | `unittest` |
+| `AC-17` | `REQ-20` | `--format sarif` outputs valid SARIF 2.1.0 JSON with `rules`, `results`, accurate `level` mappings, and target URI locations. | `unittest` |
+| `AC-18` | `REQ-21` | Read-only `OPTIONS` probe flags `TRACE` (`Medium`) and `PUT`/`DELETE` (`Low`) from `Allow`, respects `--no-private-ips`, and never sends `PUT`/`DELETE`/`TRACE`. | `unittest` + local `http.server` |

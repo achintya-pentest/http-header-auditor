@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from http_header_auditor.client import FetchResult, PassiveFetchResult
+from http_header_auditor.client import FetchResult, OptionsFetchResult, PassiveFetchResult
 from http_header_auditor.models import Finding, PassivePathResult
 
 PASSIVE_ALLOWLIST: tuple[tuple[str, str], ...] = (
@@ -679,3 +679,64 @@ def analyze_passive_paths(
                 )
 
     return path_records, findings
+
+
+def analyze_http_options(opt: OptionsFetchResult) -> list[Finding]:
+    """Inspect advertised HTTP methods from an OPTIONS Allow header."""
+    if opt.error is not None:
+        return [
+            Finding(
+                check_id="HDR-METHODS",
+                title="OPTIONS method probe failed",
+                severity="Info",
+                evidence=f"OPTIONS probe failed: {_truncate_value(opt.error)}",
+                remediation="Verify target reachability if HTTP method auditing is required.",
+            )
+        ]
+
+    if not opt.allow_header:
+        status_note = f"HTTP {opt.status_code}" if opt.status_code is not None else "HTTP response"
+        return [
+            Finding(
+                check_id="HDR-METHODS",
+                title="No Allow header advertised on OPTIONS response",
+                severity="Info",
+                evidence=f"OPTIONS returned {status_note} without an Allow header.",
+                remediation="No action needed.",
+            )
+        ]
+
+    methods = {m.strip().upper() for m in opt.allow_header.split(",") if m.strip()}
+    findings: list[Finding] = []
+    if "TRACE" in methods:
+        findings.append(
+            Finding(
+                check_id="HDR-METHODS-TRACE",
+                title="HTTP TRACE method advertised",
+                severity="Medium",
+                evidence=f"Allow: {_truncate_value(opt.allow_header)}",
+                remediation="Disable the TRACE HTTP method on the web server/proxy.",
+            )
+        )
+    risky_write = sorted(methods & {"PUT", "DELETE"})
+    if risky_write:
+        findings.append(
+            Finding(
+                check_id="HDR-METHODS-RISKY",
+                title="Potentially risky HTTP methods advertised",
+                severity="Low",
+                evidence=f"Allow includes {', '.join(risky_write)}: {_truncate_value(opt.allow_header)}",
+                remediation="Restrict PUT/DELETE methods to authenticated, authorized API endpoints only.",
+            )
+        )
+    if not findings:
+        findings.append(
+            Finding(
+                check_id="HDR-METHODS",
+                title="Advertised HTTP methods appear safe",
+                severity="Info",
+                evidence=f"Allow: {_truncate_value(opt.allow_header)}",
+                remediation="No action needed.",
+            )
+        )
+    return findings

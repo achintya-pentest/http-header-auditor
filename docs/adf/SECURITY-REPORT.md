@@ -135,3 +135,45 @@ The v1.2.0 additions (`--workers`, `--delay`, `--diff`) maintain the project's s
 - Dynamic fuzzing of `--diff` JSON inputs, high-concurrency stress tests (`--workers` > 100), and Markdown rendering across external viewers were not performed beyond the 32 `unittest` cases.
 
 This report is not a guarantee that the application is vulnerability-free.
+
+---
+
+## v1.3.0 Security Review
+
+- Project/build version: `http-header-auditor` v1.3.0
+- Date: 2026-12-18
+- Review scope: Independent security review of v1.3.0 additions across `src/http_header_auditor/` (`__init__.py`, `__main__.py`, `models.py`, `client.py`, `analyzers.py`, `diff.py`, `reporter.py`, `cli.py`) and `pyproject.toml`, cross-checked against `docs/adf/REQUIREMENTS.md` (Section 8) and `docs/adf/ARCHITECTURE.md` (Section 9).
+- Reviewer/pass: Independent Security Auditor (`adf-security-review`)
+- Execution mode: `execution_mode: subagent (6668069b-e7bf-4b0e-85da-6f7152b6cdb8)`
+
+### Summary
+
+The v1.3.0 additions (`--format html`, `--format sarif`, and passive `OPTIONS` method auditing) maintain the project's stdlib-only supply chain (`pyproject.toml` `dependencies = []`), SSRF IP-pinning guardrails (`--no-private-ips`), bounded reads (`MAX_BODY_BYTES = 65536`), and `.env`/`.git/HEAD` redaction:
+- **HTML export & XSS/CSP (`reporter.py`):** `format_html()` escapes every interpolated dynamic value—including `target_url`, `final_url`, `error`, `tls_info` (`protocol`, `cipher`, `issuer`, `not_after`, `sans`), `redirects`, `findings` (`check_id`, `title`, `severity`, `evidence`, `remediation`), `passive_paths`, and `diff` entries—using `_escape_html()` (`html.escape(str(text), quote=True)`). Attribute contexts such as `class="sev-{_escape_html(...)}"` are quote-escaped, preventing attribute breakout. The document uses inline `<style>` only with zero `<script>` tags or external assets, and includes `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';">`.
+- **SARIF 2.1.0 export (`reporter.py`):** `format_sarif()` emits valid SARIF v2.1.0 JSON via `json.dumps()`, mapping `High` -> `error`, `Medium` -> `warning`, and `Low`/`Info` -> `note`. Empty/error targets with zero findings produce valid empty `rules`/`results` arrays without crashing. One `Info` note (`SEC-13`) is documented regarding `rules` deduplication by `check_id`.
+- **Passive `OPTIONS` probe (`client.py`, `analyzers.py`, `cli.py`):** `fetch_http_options()` hardcodes the `"OPTIONS"` method (never sending `PUT`, `DELETE`, or `TRACE`), enforces `validate_http_url()`, `--no-private-ips` IP pinning (`_ensure_public_host` + `_PinnedHTTPSConnection` / `Host` header), socket `timeout`, `MAX_BODY_BYTES` bounded drain, and clean error capture (`SSLError`, `TimeoutError`, `HTTPException`, `OSError`, `ValueError`). `analyze_http_options()` handles `405`/`501`/missing `Allow` headers cleanly as `Info` (`HDR-METHODS`), flags `TRACE` as `Medium` (`HDR-METHODS-TRACE`), and flags `PUT`/`DELETE` as `Low` (`HDR-METHODS-RISKY`).
+- **Supply chain (`pyproject.toml`):** `dependencies = []`; all imports across `src/http_header_auditor/*.py` are 100% Python standard library.
+
+No `High`, `Medium`, or `Low` vulnerabilities were identified in the v1.3.0 additions. Two `Info` observations are recorded below.
+
+### v1.3.0 Findings
+
+| ID | Severity | Component | Evidence | Impact | Recommended remediation | Verification status |
+|---|---|---|---|---|---|---|
+| `SEC-13` | Info | `src/http_header_auditor/reporter.py` (`format_sarif`, lines 326–332) | `rules_by_id` deduplicates `tool.driver.rules` by `f.check_id`. Shared check IDs (e.g., `HDR-CSP`, `HDR-HSTS`, `HDR-CORS`) can be emitted with different severities/titles across targets, so the first-seen finding sets `shortDescription.text` and `defaultConfiguration.level`. | Minimal: each `result` object still carries its own accurate `level`, `message.text`, and `properties.severity`, though SARIF viewers inspecting `rule.defaultConfiguration.level` rather than `result.level` see the first-seen severity. | Keep per-result `level` authoritative (current behavior), or optionally split rule IDs by variant/severity in a future release if strict rule-level granularity is desired. | Accepted / Documented for v1.3.0 |
+| `SEC-14` | Info | `src/http_header_auditor/client.py` (`fetch_http_options`, lines 463–507) | `fetch_http_options()` probes `fetch.final_url` once without following redirects and runs under the target's `_RateLimiter` slot (consistent with `SEC-12`). Calling `fetch_http_options()` directly as a library function with an unvalidated URL raises `ValueError` from `validate_http_url()` before the `try` block. | None for CLI execution (`audit_single_target` passes validated `fetch.final_url`); library callers should validate URLs or handle `ValueError`. | Documented for library callers; no code change required. | Accepted / Documented for v1.3.0 |
+
+### v1.3.0 Checks Performed
+
+- **Static code inspection:** Reviewed all files in `src/http_header_auditor/` (`__init__.py`, `__main__.py`, `models.py`, `client.py`, `analyzers.py`, `diff.py`, `reporter.py`, `cli.py`) and `pyproject.toml`. Verified `dependencies = []` and 100% Python standard-library imports.
+- **HTML & SARIF output review:** Inspected every interpolated field and attribute context in `format_html()`, CSP `<meta>` directives, inline `<style>` / zero `<script>` guarantee, and `format_sarif()` schema/mapping/error-target handling.
+- **`OPTIONS` probe review:** Inspected `fetch_http_options()`, `analyze_http_options()`, and `audit_single_target()` for `--no-private-ips` IP pinning, `timeout`, `MAX_BODY_BYTES`, `405`/`501`/missing `Allow` handling, and method safety.
+- **Offline test suite execution (read-only):** Ran `python -m unittest discover -s tests -v` with `PYTHONPATH=src`: **39 tests ran in 8.832s, all 39 passed (`OK`)**.
+
+### Limitations
+
+- No live external network targets were scanned (offline local-only scope).
+- No third-party static analysis or dependency scanners (e.g., `bandit`, `pip-audit`) were installed or executed.
+- No automated SARIF JSON Schema validator (e.g., `jsonschema`) or browser-based HTML/CSP rendering test was executed beyond the 39 `unittest` cases.
+
+This report is not a guarantee that the application is vulnerability-free.

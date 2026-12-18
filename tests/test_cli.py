@@ -260,6 +260,109 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(code_md, 1)
                 self.assertIn("## Baseline Diff", out_diff_md.getvalue())
 
+    def test_html_format_self_contained_csp_and_xss_escaping(self) -> None:
+        from http_header_auditor.models import AuditReport, Finding, TargetReport
+        from http_header_auditor.reporter import format_html
+
+        report = AuditReport(
+            tool="http-header-auditor",
+            version="1.3.0",
+            generated_at="2026-12-18T00:00:00+00:00",
+            summary={
+                "targets_total": 1,
+                "targets_ok": 1,
+                "targets_error": 0,
+                "by_severity": {"High": 1, "Medium": 0, "Low": 0, "Info": 0},
+            },
+            targets=[
+                TargetReport(
+                    target_url="http://127.0.0.1/?x=<script>alert(1)</script>",
+                    final_url="http://127.0.0.1/?x=<script>alert(1)</script>",
+                    status="ok",
+                    http_status=200,
+                    tls_info={
+                        "is_https": True,
+                        "http_to_https_redirect": False,
+                        "tls_error": None,
+                        "protocol": "TLSv1.3",
+                        "cipher": "TLS_AES_256_GCM_SHA384",
+                        "sans": ["<img src=x onerror=alert(1)>"],
+                    },
+                    findings=[
+                        Finding(
+                            check_id="HDR-CSP",
+                            title="XSS \"probe\" 'test'",
+                            severity="High",
+                            evidence="<svg onload=alert(1)>",
+                            remediation="Escape <all> \"chars\"",
+                        )
+                    ],
+                )
+            ],
+            diff={
+                "baseline_path": "base.json",
+                "summary": {"new": 1, "resolved": 0, "unchanged": 0},
+                "targets": [
+                    {
+                        "target_url": "http://127.0.0.1/?x=<script>alert(1)</script>",
+                        "in_baseline": True,
+                        "in_current": True,
+                        "new": [{"check_id": "HDR-CSP", "title": "<script>x</script>", "severity": "High"}],
+                        "resolved": [],
+                        "unchanged": [],
+                    }
+                ],
+            },
+        )
+        doc = format_html(report)
+        self.assertIn("Content-Security-Policy", doc)
+        self.assertIn("default-src 'none'", doc)
+        self.assertNotIn("<script>alert(1)</script>", doc)
+        self.assertNotIn("<svg onload=alert(1)>", doc)
+        self.assertNotIn("<img src=x onerror=alert(1)>", doc)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", doc)
+        self.assertIn("&quot;probe&quot;", doc)
+
+    def test_sarif_format_schema_severity_mapping_and_empty_findings(self) -> None:
+        from http_header_auditor.models import AuditReport, TargetReport
+        from http_header_auditor.reporter import format_sarif
+
+        empty_report = AuditReport(
+            tool="http-header-auditor",
+            version="1.3.0",
+            generated_at="2026-12-18T00:00:00+00:00",
+            summary={"targets_total": 1, "targets_ok": 0, "targets_error": 1, "by_severity": {}},
+            targets=[TargetReport(target_url="http://127.0.0.1:9999/", final_url=None, status="error", error="refused")],
+        )
+        empty_sarif = json.loads(format_sarif(empty_report))
+        self.assertEqual(empty_sarif["version"], "2.1.0")
+        self.assertEqual(empty_sarif["runs"][0]["tool"]["driver"]["rules"], [])
+        self.assertEqual(empty_sarif["runs"][0]["results"], [])
+
+        with LocalTestServer() as srv:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main(["--url", f"{srv.base_url}/leaky", "--format", "sarif"])
+            self.assertEqual(code, 0)
+            sarif = json.loads(out.getvalue())
+            self.assertEqual(sarif["version"], "2.1.0")
+            results = sarif["runs"][0]["results"]
+            levels_by_rule = {r["ruleId"]: r["level"] for r in results}
+            self.assertEqual(levels_by_rule["HDR-CORS"], "error")
+            self.assertEqual(levels_by_rule["HDR-METHODS-TRACE"], "warning")
+            self.assertEqual(levels_by_rule["HDR-METHODS-RISKY"], "note")
+
+    def test_options_probe_handles_405_cleanly_in_cli(self) -> None:
+        with LocalTestServer() as srv:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main(["--url", f"{srv.base_url}/method-405", "--format", "json"])
+            self.assertEqual(code, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["targets"][0]["status"], "ok")
+            check_ids = [f["check_id"] for f in payload["targets"][0]["findings"]]
+            self.assertIn("HDR-METHODS", check_ids)
+
 
 if __name__ == "__main__":
     unittest.main()

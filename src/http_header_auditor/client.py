@@ -48,6 +48,15 @@ class PassiveFetchResult:
     error: str | None = None
 
 
+@dataclass
+class OptionsFetchResult:
+    """Result of a read-only OPTIONS request to inspect advertised HTTP methods."""
+
+    status_code: int | None = None
+    allow_header: str | None = None
+    error: str | None = None
+
+
 def validate_http_url(raw_url: str) -> str:
     """Validate that a URL is well-formed and uses http or https with a host."""
     cleaned = raw_url.strip()
@@ -446,6 +455,53 @@ def fetch_passive_path(
             method=method_upper,
             error=f"Connection error: {exc}",
         )
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def fetch_http_options(
+    target_url: str,
+    timeout: float = 5.0,
+    block_private_ips: bool = False,
+) -> OptionsFetchResult:
+    """Send a read-only OPTIONS request to inspect advertised HTTP methods in Allow."""
+    clean_url = validate_http_url(target_url)
+    parsed = urllib.parse.urlsplit(clean_url)
+    conn: http.client.HTTPConnection | None = None
+    try:
+        pinned_ip: str | None = None
+        if block_private_ips and parsed.hostname is not None:
+            pinned_ip = _ensure_public_host(parsed.hostname, parsed.port)
+        if pinned_ip is not None:
+            conn = _open_connection(parsed, timeout=timeout, connect_host=pinned_ip)
+        else:
+            conn = _open_connection(parsed, timeout=timeout)
+        req_headers = {
+            "User-Agent": DEFAULT_USER_AGENT,
+            "Accept": "*/*",
+            "Connection": "close",
+        }
+        if pinned_ip is not None and parsed.netloc:
+            req_headers["Host"] = parsed.netloc
+        conn.request(
+            "OPTIONS",
+            _request_path(parsed),
+            headers=req_headers,
+        )
+        resp = conn.getresponse()
+        _read_bounded(resp, MAX_BODY_BYTES)
+        headers_lower = {k.lower(): v for k, v in resp.getheaders()}
+        return OptionsFetchResult(
+            status_code=resp.status,
+            allow_header=headers_lower.get("allow"),
+        )
+    except (ssl.SSLError, ssl.CertificateError) as exc:
+        return OptionsFetchResult(error=f"TLS error: {exc}")
+    except (socket.timeout, TimeoutError):
+        return OptionsFetchResult(error=f"Timed out after {timeout}s")
+    except (http.client.HTTPException, OSError, ValueError) as exc:
+        return OptionsFetchResult(error=f"Connection error: {exc}")
     finally:
         if conn is not None:
             conn.close()

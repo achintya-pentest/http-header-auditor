@@ -17,14 +17,25 @@ from http_header_auditor.analyzers import (
     PASSIVE_ALLOWLIST,
     analyze_cookies,
     analyze_headers,
+    analyze_http_options,
     analyze_info_disclosure,
     analyze_passive_paths,
     analyze_tls_and_redirects,
 )
-from http_header_auditor.client import fetch_passive_path, fetch_target, validate_http_url
+from http_header_auditor.client import (
+    fetch_http_options,
+    fetch_passive_path,
+    fetch_target,
+    validate_http_url,
+)
 from http_header_auditor.diff import compute_diff, load_baseline_report
 from http_header_auditor.models import AuditReport, SEVERITY_ORDER, TargetReport
-from http_header_auditor.reporter import format_json, format_markdown
+from http_header_auditor.reporter import (
+    format_html,
+    format_json,
+    format_markdown,
+    format_sarif,
+)
 
 _THRESHOLD_SEVERITIES: dict[str, set[str]] = {
     "high": {"High"},
@@ -66,7 +77,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--format",
-        choices=("md", "json"),
+        choices=("md", "json", "html", "sarif"),
         default="md",
         help="Output report format (default: md).",
     )
@@ -196,6 +207,13 @@ def audit_single_target(
     passive_records, passive_findings = analyze_passive_paths(passive_raw)
     findings.extend(passive_findings)
 
+    options_res = fetch_http_options(
+        fetch.final_url,
+        timeout=timeout,
+        block_private_ips=block_private_ips,
+    )
+    findings.extend(analyze_http_options(options_res))
+
     return TargetReport(
         target_url=validated,
         final_url=fetch.final_url,
@@ -317,9 +335,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if baseline_data is not None and args.diff is not None:
         report.diff = compute_diff(baseline_data, report, args.diff)
 
-    rendered = (
-        format_json(report) if args.format == "json" else format_markdown(report)
-    )
+    formatters = {
+        "md": format_markdown,
+        "json": format_json,
+        "html": format_html,
+        "sarif": format_sarif,
+    }
+    rendered = formatters[args.format](report)
 
     if args.output:
         try:

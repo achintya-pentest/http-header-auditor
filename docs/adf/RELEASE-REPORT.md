@@ -124,3 +124,33 @@
 ### Manual Steps / Approvals Required
 
 - **User sign-off required** before creating the local v1.2.0 Git commit and tag (no auto-commit/push performed).
+
+---
+
+## v1.3.0 Release Readiness (2026-12-18)
+
+- **Product/build version:** `http-header-auditor` v1.3.0
+- **Recommendation:** `ready`
+
+### v1.3.0 Delivered Scope
+
+- **Single-file HTML export (`--format html`):** Self-contained HTML5 report (`format_html` in `reporter.py`) with inline `<style>`, zero `<script>` or external assets, strict CSP `<meta>` (`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';`), and `html.escape(..., quote=True)` on all dynamic fields including `--diff`.
+- **SARIF v2.1.0 export (`--format sarif`):** Valid SARIF 2.1.0 JSON (`format_sarif` in `reporter.py`) mapping `High` → `error`, `Medium` → `warning`, `Low`/`Info` → `note`, with deduplicated `rules` and clean empty/error target handling; `--format md` (default) and `--format json` preserved.
+- **Passive `OPTIONS` / `Allow` check:** Read-only `OPTIONS` probe (`fetch_http_options` in `client.py`, `analyze_http_options` in `analyzers.py`) reusing `validate_http_url`, `--no-private-ips` IP pinning, `timeout`, and `MAX_BODY_BYTES`, handling `405`/`501` cleanly and flagging `TRACE` (`Medium`) and `PUT`/`DELETE` (`Low`).
+
+### v1.3.0 Requirements-to-Evidence Matrix
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| `REQ-19` (`AC-16`: `--format html`) | Met | `reporter.py` (`format_html`, `_escape_html`); verified by `test_html_format_self_contained_csp_and_xss_escaping`. |
+| `REQ-20` (`AC-17`: `--format sarif`) | Met | `reporter.py` (`format_sarif`); verified by `test_sarif_format_schema_severity_mapping_and_empty_findings`. |
+| `REQ-21` (`AC-18`: Passive `OPTIONS` / `Allow` check) | Met | `client.py` (`fetch_http_options`), `analyzers.py` (`analyze_http_options`), `cli.py`; verified by `test_http_options_flags_trace_and_risky_methods_and_handles_405`, `test_fetch_http_options_respects_no_private_ips_and_handles_405`, `test_options_probe_handles_405_cleanly_in_cli`. |
+
+### v1.3.0 Build, Test & Security Summary
+
+- **QA subagent pass (`execution_mode: subagent (4bc3d542-20e0-420e-849e-93782a6fa21e)`):** `Ran 39 tests in 8.850s — OK` (`39/39` passed, 0 failed, 0 skipped).
+- **Security subagent pass (`execution_mode: subagent (6668069b-e7bf-4b0e-85da-6f7152b6cdb8)`):** **0 High, 0 Medium, 0 Low, 2 Info** (`SEC-13`, `SEC-14` documented in `SECURITY-REPORT.md` and `README.md`).
+
+### Manual Steps / Approvals Required
+
+- **User sign-off required** before creating the local v1.3.0 Git commit and tag (no auto-commit/push performed).

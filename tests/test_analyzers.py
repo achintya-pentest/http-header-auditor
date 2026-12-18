@@ -7,11 +7,12 @@ import unittest
 from http_header_auditor.analyzers import (
     analyze_cookies,
     analyze_headers,
+    analyze_http_options,
     analyze_info_disclosure,
     analyze_passive_paths,
     analyze_tls_and_redirects,
 )
-from http_header_auditor.client import FetchResult, PassiveFetchResult
+from http_header_auditor.client import FetchResult, OptionsFetchResult, PassiveFetchResult
 from http_header_auditor.models import RedirectHop
 
 
@@ -155,6 +156,18 @@ class AnalyzerTests(unittest.TestCase):
         by_id = {f.check_id: f for f in findings}
         self.assertEqual(by_id["TLS-INFO"].severity, "Info")
         self.assertEqual(by_id["TLS-CERT-EXPIRY"].severity, "Medium")
+
+    def test_http_options_flags_trace_and_risky_methods_and_handles_405(self) -> None:
+        risky = analyze_http_options(
+            OptionsFetchResult(status_code=200, allow_header="GET, head, trace, put, DELETE")
+        )
+        by_id = {f.check_id: f for f in risky}
+        self.assertEqual(by_id["HDR-METHODS-TRACE"].severity, "Medium")
+        self.assertEqual(by_id["HDR-METHODS-RISKY"].severity, "Low")
+
+        method_405 = analyze_http_options(OptionsFetchResult(status_code=405, allow_header=None))
+        self.assertEqual(method_405[0].check_id, "HDR-METHODS")
+        self.assertEqual(method_405[0].severity, "Info")
 
 
 if __name__ == "__main__":

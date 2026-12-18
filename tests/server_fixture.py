@@ -41,6 +41,15 @@ class MockAuditHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._route()
 
+    def do_OPTIONS(self) -> None:
+        path = self.path.split("?", 1)[0]
+        if path == "/leaky":
+            self._send(200, b"", headers={"Allow": "GET, HEAD, options, trace, put, DELETE"})
+        elif path == "/method-405":
+            self._send(405, b"Method Not Allowed")
+        else:
+            self._send(200, b"", headers={"Allow": "GET, HEAD, OPTIONS"})
+
     def _route(self) -> None:
         path = self.path.split("?", 1)[0]
         if path == "/secure":

@@ -162,3 +162,40 @@ Developers and security-conscious engineers need a lightweight, local-first CLI 
 | AC-13 | Batch concurrency (`--workers`) | `--workers N` (`N >= 1`) audits batch targets concurrently via `ThreadPoolExecutor`, preserves exact input target order in `md` and `json` output, and exits `2` for `N < 1`. | Automated `unittest` + local `http.server` | not_started |
 | AC-14 | Rate limiting (`--delay`) | `--delay SECONDS` spaces target starts by at least `SECONDS` in both sequential and concurrent runs (thread-safe), and exits `2` on `< 0`, `nan`, or `inf`. | Automated `unittest` | not_started |
 | AC-15 | Baseline diffing (`--diff`) | `--diff BASELINE_JSON` computes `new`, `resolved`, and `unchanged` findings per target (plus summary counts) in both `--format md` and `--format json`, and exits `2` on missing or malformed baseline JSON. | Automated `unittest` | not_started |
+
+---
+
+## v1.3.0 Feature Cycle (Status: approved)
+
+- Date / version: 2026-12-18 / v1.3.0
+- Baseline: `v1.2.0` (`2143043`)
+- Status: approved
+
+### v1.3.0 Scope (Python standard-library-only)
+
+- **Single-file HTML export (`--format html`):**
+  - Self-contained single-file HTML report with inline CSS (no external CDN, JS, fonts, or images) and a strict CSP `<meta>` header.
+  - Strictly HTML-escape all dynamic values (`target_url`, headers, findings, TLS metadata, passive paths, and `--diff` entries) using `html.escape(..., quote=True)`.
+  - Include summary table, per-target findings, TLS/redirect observations, passive paths, and baseline `--diff` results (when `--diff` is used).
+- **SARIF v2.1.0 export (`--format sarif`):**
+  - Valid SARIF 2.1.0 JSON suitable for GitHub Code Scanning / CI tools.
+  - Map findings to `rules` and `results` with consistent `ruleId` (`check_id`), severity mapping (`High` -> `error`, `Medium` -> `warning`, `Low`/`Info` -> `note`), target URI locations, and concise remediation messages.
+  - Keep `--format md` (default) and `--format json` behavior unchanged.
+- **Passive HTTP method checks (`OPTIONS` / `Allow`):**
+  - Read-only `OPTIONS` probe on the final target URL using existing client guardrails (`timeout`, `--no-private-ips` IP pinning, no credentials/userinfo).
+  - Inspect the `Allow` response header and flag risky advertised methods (`TRACE` as `Medium`, `PUT`/`DELETE` as `Low`) without performing destructive requests or active exploitation.
+
+### Explicit Exclusions for v1.3.0
+
+- No active `PUT`, `DELETE`, or `TRACE` execution payloads.
+- No brute-forcing or fuzzing.
+- No external APIs or third-party dependencies.
+- No web server or UI dashboard.
+
+### v1.3.0 Acceptance Criteria
+
+| ID | Requirement | Observable acceptance criterion | Verification method | Status |
+|---|---|---|---|---|
+| AC-16 | Single-file HTML export (`--format html`) | `--format html` emits self-contained HTML with inline CSS, CSP `<meta>` header, no external assets/scripts, and strict `html.escape(..., quote=True)` escaping across all target, finding, TLS, passive-path, and diff fields. | Automated `unittest` | not_started |
+| AC-17 | SARIF 2.1.0 export (`--format sarif`) | `--format sarif` emits valid SARIF 2.1.0 JSON with `rules`, `results`, `ruleId` (`check_id`), level mapping (`High`->`error`, `Medium`->`warning`, `Low`/`Info`->`note`), locations, and remediation text; `md` (default) and `json` remain unchanged. | Automated `unittest` | not_started |
+| AC-18 | Passive `OPTIONS` / `Allow` check | Read-only `OPTIONS` probe respects `timeout` and `--no-private-ips` IP pinning, flags `TRACE` (`Medium`) and `PUT`/`DELETE` (`Low`) from `Allow`, and never sends `PUT`/`DELETE`/`TRACE` requests. | Automated `unittest` + local `http.server` | not_started |

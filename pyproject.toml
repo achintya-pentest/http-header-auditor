@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "http-header-auditor"
-version = "1.2.0"
+version = "1.3.0"
 description = "Local-first Python CLI tool that audits HTTP security headers, TLS/redirect posture, and safe passive paths."
 readme = "README.md"
 requires-python = ">=3.11"
