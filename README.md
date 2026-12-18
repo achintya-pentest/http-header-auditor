@@ -1,4 +1,5 @@
 # http-header-auditor
+![Tests](https://github.com/achintya-pentest/http-header-auditor/actions/workflows/ci.yml/badge.svg)
 
 Zero-dependency Python CLI tool for passive HTTP security header auditing, cookie/TLS inspection, SSRF-safe batch scanning, and report generation. Built entirely with the Python standard library.
 
